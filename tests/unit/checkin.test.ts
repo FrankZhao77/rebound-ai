@@ -192,6 +192,15 @@ describe("rehab plans", () => {
     expect(outcome.minutes).toBeLessThanOrEqual(5);
   });
 
+  it("never offers the AI an addition under an unclear restriction, even one with tags", async () => {
+    const enforcement = buildEnforcement([...plan, planItem({ id: "r2", text: "Go easy on the shoulder", blocked_tags: ["shoulder_loading"], unclear: true })]);
+    const select = ai(selection({ exercise_ids: ["wall-shoulder-squeeze"] }));
+    const outcome = await runCheckin(input({ tracks: ["rehab"], enforcement }), select);
+    if (outcome.kind !== "session") throw new Error(outcome.kind);
+    expect(select).not.toHaveBeenCalled();
+    expect(outcome.items.every((item) => item.source === "prescribed")).toBe(true);
+  });
+
   it("shows only prescribed work when additions are blocked", async () => {
     const enforcement = buildEnforcement([...plan, planItem({ id: "r2", text: "Take it easy", blocked_tags: [] })]);
     const select = ai(selection());

@@ -57,6 +57,16 @@ describe("restrictions", () => {
     expect(buildEnforcement([item({ text: "Be careful with it" })]).blockAllAdditions).toBe(true);
   });
 
+  it("blocks all additions when a mapped restriction is unclear", () => {
+    const unclear = item({ text: "Go easy on the shoulder", blocked_tags: ["shoulder_loading"], unclear: true });
+    expect(buildEnforcement([unclear]).blockAllAdditions).toBe(true);
+    expect(buildEnforcement([{ ...unclear, unclear: false }]).blockAllAdditions).toBe(false);
+  });
+
+  it("only unclear restrictions block additions, not other unclear items", () => {
+    expect(buildEnforcement([item({ kind: "frequency", per_week: 3, unclear: true })]).blockAllAdditions).toBe(false);
+  });
+
   it("every library entry carrying a blocked tag is rejected", () => {
     for (const exercise of EXERCISES) {
       for (const tag of exercise.movement_tags) {

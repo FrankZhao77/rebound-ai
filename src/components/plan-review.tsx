@@ -45,7 +45,7 @@ export function PlanReview({ planId, initialItems }: { planId: string; initialIt
             <button type="button" onClick={() => setItems((current) => current.filter((other) => other.id !== item.id))} className="min-h-11 px-2 text-sm text-danger underline">Remove</button>
           </div>
 
-          {item.unclear && <p className="rounded-lg bg-caution-soft px-2 py-1 text-xs font-medium text-caution">Unclear. We&apos;ll use the more cautious reading.</p>}
+          {item.unclear && <p className="rounded-lg bg-caution-soft px-2 py-1 text-xs font-medium text-caution">Unclear. We&apos;ll use the more cautious reading.{item.kind === "restriction" && " The app won't add exercises beyond your clinician's. If you have clearer wording, remove this and add it as a new item."}</p>}
           <textarea aria-label="Item text" rows={2} value={item.text} onChange={(event) => patch(item.id, { text: event.target.value })} className={inputClass} />
           <SourceLine item={item} />
 

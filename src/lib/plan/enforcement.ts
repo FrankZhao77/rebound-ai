@@ -42,7 +42,7 @@ export type PrescribedExercise = {
 export type Enforcement = {
   hasConfirmedPlan: boolean;
   blockedTags: MovementTag[];
-  // A restriction code can't map to movements blocks everything the app would add.
+  // A restriction code can't map to movements, or an unclear one, blocks everything the app would add.
   blockAllAdditions: boolean;
   painLimit: number;
   painLimitFromClinician: boolean;
@@ -69,7 +69,8 @@ export function buildEnforcement(items: readonly PlanItem[]): Enforcement {
     if (item.kind === "restriction") {
       const tags = new Set<MovementTag>([...item.blocked_tags, ...tagsFromRestrictionText(item.text)]);
       tags.forEach((tag) => blockedTags.add(tag));
-      if (tags.size === 0) blockAllAdditions = true;
+      // An unclear restriction may rule out more than its tags say, so the app adds nothing.
+      if (tags.size === 0 || item.unclear) blockAllAdditions = true;
     }
     if (item.kind === "pain_limit") {
       if (item.pain_limit !== null) painLimits.push(item.pain_limit);
