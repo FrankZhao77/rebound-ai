@@ -17,3 +17,6 @@ next-env.d.ts
 .vercel/
 .supabase/
 .DS_Store
+dev.log
+start.log
+e2e*.log

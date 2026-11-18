@@ -59,16 +59,20 @@ async function completeIntake(page: Page, concerning?: string) {
   await page.waitForURL("**/intake");
   await fitsPhone(page);
   if (concerning) await page.getByLabel(concerning).check();
-  await page.getByLabel("How active are you now?").fill("I walk most days.");
+  await page.getByLabel("Tell us a little more").fill("I walk most days.");
   await page.getByLabel("What's your main goal?").fill("Move with less stiffness.");
   await page.screenshot({ path: `${SHOTS}/intake.png`, fullPage: true });
   await page.getByRole("button", { name: "Save", exact: true }).click();
 }
 
+// Fills the free text, and goes on past the one follow-up question if it appears.
 async function checkIn(page: Page, text: string) {
   await page.goto("/today");
-  await page.getByLabel("How are you today?").fill(text);
+  await page.getByLabel("Anything else?").fill(text);
   await page.getByRole("button", { name: "Get today's session" }).click();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("button", { name: "Building your session…" })).toHaveCount(0, { timeout: 60_000 });
+  if (await page.getByText("One quick question").isVisible()) await page.getByRole("button", { name: "Continue" }).click();
 }
 
 test("prehab user: check-in, session, cues, logging, pain stop", async ({ page }) => {
@@ -89,8 +93,9 @@ test("prehab user: check-in, session, cues, logging, pain stop", async ({ page }
 
   // The story's example, with visible progress while it builds.
   await page.goto("/today");
-  await page.getByLabel("How are you today?").fill("My hips feel tight after sitting, and I have 15 minutes");
-  await page.screenshot({ path: `${SHOTS}/checkin.png` });
+  await page.getByLabel("Anything else?").fill("My hips feel tight after sitting, and I have 15 minutes");
+  await page.getByRole("group", { name: /Pain right now/ }).getByRole("button", { name: "0", exact: true }).click();
+  await page.screenshot({ path: `${SHOTS}/checkin.png`, fullPage: true });
   await page.getByRole("button", { name: "Get today's session" }).click();
   await expect(page.getByRole("status").first()).toBeVisible();
   await page.waitForURL("**/session/**", { timeout: 60_000 });
@@ -104,14 +109,14 @@ test("prehab user: check-in, session, cues, logging, pain stop", async ({ page }
   expect(count).toBeGreaterThanOrEqual(2);
 
   // Logging: done with a score, then a skip, then pain over the limit stops the session.
-  await items.nth(0).getByRole("combobox").selectOption("2");
+  await items.nth(0).getByLabel(/^Pain for/).selectOption("2");
   await items.nth(0).getByRole("button", { name: "Done" }).click();
   await expect(items.nth(0).getByText("Logged as done, pain 2/10")).toBeVisible();
   await items.nth(1).getByRole("button", { name: "Skipped" }).click();
   await expect(items.nth(1).getByText("Logged as skipped")).toBeVisible();
 
   if (count >= 3) {
-    await items.nth(2).getByRole("combobox").selectOption("7");
+    await items.nth(2).getByLabel(/^Pain for/).selectOption("7");
     await items.nth(2).getByRole("button", { name: "Done" }).click();
     await expect(page.getByText("Stop this session")).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/stopped.png` });
@@ -124,7 +129,7 @@ test("prehab user: check-in, session, cues, logging, pain stop", async ({ page }
   await page.goto("/settings");
   await expect(page.getByText("doesn't diagnose")).toBeVisible();
   await page.goto("/review");
-  await expect(page.getByRole("heading", { name: "Review exercises" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Review", exact: true })).toHaveCount(0);
 
   await page.goto("/settings");
   await page.getByRole("button", { name: "Log out" }).click();

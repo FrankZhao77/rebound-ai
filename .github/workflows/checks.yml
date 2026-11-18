@@ -1,0 +1,19 @@
+# Release checks (KAN-43): the safety and session rules must pass before anything merges.
+# Vercel's build runs the same unit tests, so a failing rule also blocks the deploy.
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

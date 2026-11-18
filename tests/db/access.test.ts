@@ -157,3 +157,47 @@ describe("AI limits", () => {
     expect((await reserve(admin, { p_user: bobId, p_monthly_cap: 0, p_estimate: 0.01 })).data?.result).toBe("budget_cap");
   });
 });
+
+describe("Sprint 2 access rules", () => {
+  it("keeps drafts, weights and reminders private", async () => {
+    await alice.from("intake_drafts").upsert({ user_id: aliceId, answers: { goals: "private" } });
+    await alice.from("weight_logs").insert({ user_id: aliceId, weight_lbs: 150 });
+    await alice.from("reminder_prefs").upsert({ user_id: aliceId, enabled: true });
+    for (const table of ["intake_drafts", "weight_logs", "reminder_prefs"]) {
+      const { data } = await bob.from(table).select("user_id");
+      expect(data ?? []).toEqual([]);
+    }
+  });
+
+  it("stops users setting their own progression level", async () => {
+    const { error } = await alice.from("progression").insert({ user_id: aliceId, level: 3, reason: "skip ahead" });
+    expect(error).not.toBeNull();
+  });
+
+  it("refuses food logs unless tracking is on and no eating disorder history is reported", async () => {
+    const entry = { user_id: aliceId, name: "Toast", calories: 100, logged_on: "2026-11-18" };
+    expect((await alice.from("food_logs").insert(entry)).error).not.toBeNull();
+    await admin.from("profiles").update({ calories_enabled: true }).eq("id", aliceId);
+    expect((await alice.from("food_logs").insert(entry)).error).toBeNull();
+    await admin.from("intakes").upsert({ user_id: aliceId, days_per_week: 3, minutes_per_session: 15, eating_disorder: true });
+    expect((await alice.from("food_logs").insert(entry)).error).not.toBeNull();
+  });
+
+  it("lets only reviewers change safety rules, withdraw entries or see the dashboard", async () => {
+    await alice.from("safety_settings").update({ default_pain_limit: 6 }).eq("id", 1);
+    const { data: settings } = await admin.from("safety_settings").select("default_pain_limit").eq("id", 1).single();
+    expect(settings?.default_pain_limit).not.toBe(6);
+    expect((await alice.from("urgent_phrases").insert({ phrase: "test phrase", added_by: "me" })).error).not.toBeNull();
+    expect((await alice.rpc("withdraw_exercise", { p_id: approvedId })).error).not.toBeNull();
+    expect((await alice.rpc("edit_exercise", { p_id: approvedId, p_fields: {} })).error).not.toBeNull();
+    expect((await alice.rpc("dashboard_stats", { p_days: 30 })).error).not.toBeNull();
+  });
+
+  it("keeps uploaded documents in each user's own folder", async () => {
+    const file = new Blob(["%PDF-1.4"], { type: "application/pdf" });
+    expect((await alice.storage.from("plan-uploads").upload(`${aliceId}/test.pdf`, file)).error).toBeNull();
+    expect((await alice.storage.from("plan-uploads").upload(`${bobId}/forged.pdf`, file)).error).not.toBeNull();
+    expect((await bob.storage.from("plan-uploads").download(`${aliceId}/test.pdf`)).error).not.toBeNull();
+    await admin.storage.from("plan-uploads").remove([`${aliceId}/test.pdf`]);
+  });
+});

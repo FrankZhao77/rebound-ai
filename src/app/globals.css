@@ -29,3 +29,16 @@ select,
 textarea {
   font-size: 16px;
 }
+
+/* A visible focus ring for keyboard users (WCAG 2.4.7). */
+:focus-visible {
+  outline: 3px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

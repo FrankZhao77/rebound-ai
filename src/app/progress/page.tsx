@@ -22,7 +22,7 @@ export default async function ProgressPage() {
         <Card>
           <h2 className="font-semibold">This week</h2>
           <p className="mt-1 text-sm">
-            {thisWeek.activeDays} of your {progress.daysPerWeek} planned days so far, and {progress.completedSessions} completed sessions in {PROGRESS_WEEKS} weeks.
+            {thisWeek.activeDays} of your {progress.daysPerWeek} planned days so far, and {progress.completedSessions} completed session{progress.completedSessions === 1 ? "" : "s"} in {PROGRESS_WEEKS} weeks.
           </p>
           {progress.goals && <p className="mt-2 text-sm text-muted">Your goal: {progress.goals}</p>}
         </Card>

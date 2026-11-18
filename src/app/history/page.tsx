@@ -13,6 +13,7 @@ const EVENT_LABELS: Record<string, string> = {
   restriction_violation: "An exercise was removed to respect your restrictions",
   out_of_scope: "A question for your clinician",
   no_compliant_session: "No safe session was possible",
+  swap_pain: "An exercise was swapped because it hurt",
 };
 
 export default async function HistoryPage() {
@@ -27,6 +28,7 @@ export default async function HistoryPage() {
   return (
     <AppShell reviewer={reviewer}>
       <PageTitle title="History" />
+      <Link href="/progress" className="mb-4 inline-block text-sm font-medium text-brand underline">See your progress and get a summary for your clinician</Link>
       <div className="space-y-3">
         {(sessions ?? []).length === 0 && <p className="text-sm text-muted">No sessions yet. <Link href="/today" className="text-brand underline">Check in for today</Link></p>}
         {(sessions ?? []).map((session) => (

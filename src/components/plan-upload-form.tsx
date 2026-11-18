@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { extractUpload } from "@/app/actions/plan";
 import { createClient } from "@/lib/supabase/browser";
 import { Alert, buttonClass } from "./ui";
@@ -26,7 +26,7 @@ export function PlanUploadForm({ userId }: { userId: string }) {
     if (error) return setUploadError("We couldn't upload that file. Please try again.");
     const formData = new FormData();
     formData.set("path", path);
-    action(formData);
+    startTransition(() => action(formData));
   }
 
   const busy = uploading || pending;

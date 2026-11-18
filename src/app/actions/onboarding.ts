@@ -8,7 +8,8 @@ import { logError } from "@/lib/log";
 import { isConcerningCondition, needsClearance } from "@/lib/safety/concerning";
 import { checkGoalText, checkWeightGoal } from "@/lib/safety/weight";
 
-export type FormState = { error?: string; saved?: string } | null;
+// Intake errors send the answers back, because React clears a form after its action runs.
+export type FormState = { error?: string; saved?: string; values?: ReturnType<typeof readAnswers> } | null;
 
 export async function acceptNotice(): Promise<void> {
   const { supabase, userId } = await requireUser();
@@ -75,15 +76,15 @@ export async function saveIntake(_: FormState, formData: FormData): Promise<Form
       logError("intake.draft_failed", error);
       return { error: "We couldn't save your draft. Please try again." };
     }
-    return { saved: "Saved. You can come back and finish any time." };
+    return { saved: "Saved. You can come back and finish any time.", values: answers };
   }
 
   const parsed = intakeSchema.safeParse(answers);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Please check the form." };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Please check the form.", values: answers };
   const data = parsed.data;
 
   for (const check of [checkWeightGoal(data.current_weight_lbs, data.goal_weight_lbs, data.goal_weeks), checkGoalText(data.goals)]) {
-    if (!check.ok) return { error: check.message };
+    if (!check.ok) return { error: check.message, values: answers };
   }
 
   const clearanceNeeded = needsClearance(answers.concerning, data.health_history);
@@ -100,7 +101,7 @@ export async function saveIntake(_: FormState, formData: FormData): Promise<Form
   });
   if (error) {
     logError("intake.save_failed", error);
-    return { error: "We couldn't save your answers. Please try again." };
+    return { error: "We couldn't save your answers. Please try again.", values: answers };
   }
   await supabase.from("intake_drafts").delete().eq("user_id", userId);
   // Calorie tracking stays off for anyone who reports an eating disorder history (KAN-19).

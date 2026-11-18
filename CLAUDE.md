@@ -18,6 +18,9 @@ Next.js 16 (`src/proxy.ts`, not middleware), TypeScript, Tailwind 4, Supabase (P
 - `npm run test:e2e`: browser flows at phone width
 - `npm run db:migrate`, `npm run db:seed`
 - `npm run reviewer:add -- person@example.com "Display Name"`
+- `npm run reminders:schedule -- https://your-app-url`: sets the database job that calls `/api/reminders` every 15 minutes
+- `npm run build` runs the unit tests first, so a failing safety rule blocks every deploy
+- Run browser tests against `next build && next start` with `E2E_BASE_URL=http://localhost:3000`. The dev server is too slow for them.
 
 ## Rules that must hold
 - **Code has the final say on safety.** `src/lib/coach/checkin.ts` screens before the AI runs and checks its answer afterward. The AI can add caution but can never clear a flag.
