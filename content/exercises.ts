@@ -1,11 +1,12 @@
 import type { MovementTag } from "../src/lib/safety/tags";
+import { MORE_EXERCISES } from "./exercises-more";
 
 // The Sprint 1 library. Entries are seeded as pending and reach users only after a
 // reviewer approves them. Changing an entry raises its version and sends it back for review.
 export type ExerciseSeed = {
   id: string;
   name: string;
-  category: "warmup" | "mobility" | "strength";
+  category: "warmup" | "mobility" | "strength" | "cardio";
   body_areas: string[];
   movement_tags: MovementTag[];
   contraindications: string[];
@@ -16,9 +17,11 @@ export type ExerciseSeed = {
   easier: string;
   stop_when: string;
   low_intensity: boolean;
+  // 1 is gentlest. Users only get entries at or below their progression level.
+  level: 1 | 2 | 3;
 };
 
-export const EXERCISES: ExerciseSeed[] = [
+const SPRINT_1_EXERCISES: ExerciseSeed[] = [
   {
     id: "march-in-place",
     name: "March in place",
@@ -38,6 +41,7 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Sit in a chair and march your feet.",
     stop_when: "Stop if you feel dizzy, short of breath or have new pain.",
     low_intensity: true,
+    level: 1,
   },
   {
     id: "standing-hip-circles",
@@ -58,6 +62,7 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Make the circles smaller and hold a chair.",
     stop_when: "Stop if you feel sharp pain in your hip or back.",
     low_intensity: true,
+    level: 1,
   },
   {
     id: "half-kneeling-hip-flexor-stretch",
@@ -79,6 +84,7 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Stand and take a short step back with one leg, then bend your front knee a little.",
     stop_when: "Stop if you feel pain in your knee, back or the front of your hip joint.",
     low_intensity: true,
+    level: 1,
   },
   {
     id: "seated-figure-four-stretch",
@@ -100,6 +106,7 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Do not lean forward. Just rest your ankle on your knee.",
     stop_when: "Stop if you feel pain in your knee or groin, or pain that runs down your leg.",
     low_intensity: true,
+    level: 1,
   },
   {
     id: "glute-bridge",
@@ -120,6 +127,7 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Lift your hips only a few inches off the floor.",
     stop_when: "Stop if you feel pain in your back or knee.",
     low_intensity: false,
+    level: 2,
   },
   {
     id: "cat-cow",
@@ -140,6 +148,7 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Sit in a chair with your hands on your knees and do the same movement.",
     stop_when: "Stop if you feel sharp pain in your back or pain that runs down your leg.",
     low_intensity: true,
+    level: 1,
   },
   {
     id: "seated-trunk-rotation",
@@ -160,6 +169,7 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Make each turn smaller and keep your eyes on the floor ahead.",
     stop_when: "Stop if you feel sharp pain in your back or feel dizzy.",
     low_intensity: true,
+    level: 1,
   },
   {
     id: "standing-calf-stretch",
@@ -180,6 +190,7 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Take a shorter step back.",
     stop_when: "Stop if you feel sharp pain in your calf, heel or ankle.",
     low_intensity: true,
+    level: 1,
   },
   {
     id: "sit-to-stand",
@@ -200,6 +211,7 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Use a higher seat, or push up with your hands.",
     stop_when: "Stop if you feel knee pain, hip pain or dizziness.",
     low_intensity: false,
+    level: 2,
   },
   {
     id: "wall-shoulder-squeeze",
@@ -220,5 +232,8 @@ export const EXERCISES: ExerciseSeed[] = [
     easier: "Do this while sitting in a chair.",
     stop_when: "Stop if you feel sharp pain in your shoulder or neck.",
     low_intensity: true,
+    level: 1,
   },
 ];
+
+export const EXERCISES: ExerciseSeed[] = [...SPRINT_1_EXERCISES, ...MORE_EXERCISES];

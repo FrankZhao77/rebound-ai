@@ -21,6 +21,8 @@ export const planItemSchema = z.object({
   per_week: z.number().int().min(1).max(21).nullable(),
   pain_limit: z.number().min(0).max(10).nullable(),
   dose: z.string().max(200).nullable(),
+  // For date items: the calendar date, if the text gives one. Older plans don't have this field.
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
 });
 
 export type PlanItem = z.infer<typeof planItemSchema>;

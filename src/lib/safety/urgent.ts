@@ -18,8 +18,12 @@ export const URGENT_RULES = [
 
 export type UrgentCode = (typeof URGENT_RULES)[number]["code"];
 
-export function screenUrgent(text: string): UrgentCode[] {
-  return URGENT_RULES.filter((rule) => rule.pattern.test(text)).map((rule) => rule.code);
+// Reviewers can add phrases in the app (KAN-40). They add to the built-in rules and can't remove them.
+export function screenUrgent(text: string, extraPhrases: readonly string[] = []): string[] {
+  const codes: string[] = URGENT_RULES.filter((rule) => rule.pattern.test(text)).map((rule) => rule.code);
+  const lower = text.toLowerCase();
+  if (extraPhrases.some((phrase) => phrase.trim() && lower.includes(phrase.trim().toLowerCase()))) codes.push("reviewer_phrase");
+  return codes;
 }
 
 export function urgentNeedsCrisisLine(codes: readonly string[]): boolean {

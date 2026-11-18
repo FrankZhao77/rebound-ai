@@ -47,6 +47,8 @@ export type Enforcement = {
   painLimit: number;
   painLimitFromClinician: boolean;
   prescribed: PrescribedExercise[];
+  // The latest date in the plan. Once it passes, the app asks the user to check with their clinician.
+  planEndsOn: string | null;
 };
 
 export const NO_PLAN_ENFORCEMENT: Enforcement = {
@@ -56,9 +58,14 @@ export const NO_PLAN_ENFORCEMENT: Enforcement = {
   painLimit: DEFAULT_PAIN_LIMIT,
   painLimitFromClinician: false,
   prescribed: [],
+  planEndsOn: null,
 };
 
-export function buildEnforcement(items: readonly PlanItem[]): Enforcement {
+export function noPlanEnforcement(defaultPainLimit: number): Enforcement {
+  return { ...NO_PLAN_ENFORCEMENT, painLimit: defaultPainLimit };
+}
+
+export function buildEnforcement(items: readonly PlanItem[], defaultPainLimit = DEFAULT_PAIN_LIMIT): Enforcement {
   const blockedTags = new Set<MovementTag>();
   let blockAllAdditions = false;
   const painLimits: number[] = [];
@@ -80,8 +87,9 @@ export function buildEnforcement(items: readonly PlanItem[]): Enforcement {
   }
 
   // Unclear or conflicting items resolve to the more cautious reading.
-  if (unclearPainLimit) painLimits.push(DEFAULT_PAIN_LIMIT);
-  const painLimit = painLimits.length > 0 ? Math.min(...painLimits) : DEFAULT_PAIN_LIMIT;
+  if (unclearPainLimit) painLimits.push(defaultPainLimit);
+  const painLimit = painLimits.length > 0 ? Math.min(...painLimits) : defaultPainLimit;
+  const dates = items.filter((item) => item.kind === "date" && item.date).map((item) => item.date as string).sort();
   const fallbackPerWeek = generalPerWeek.length > 0 ? Math.min(...generalPerWeek) : null;
 
   return {
@@ -99,6 +107,7 @@ export function buildEnforcement(items: readonly PlanItem[]): Enforcement {
         perWeek: item.per_week ?? fallbackPerWeek,
         sourceQuote: item.source_quote,
       })),
+    planEndsOn: dates.at(-1) ?? null,
   };
 }
 

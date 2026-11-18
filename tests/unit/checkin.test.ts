@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { EXERCISES } from "../../content/exercises";
-import { runCheckin, type CheckinInput, type SelectExercises } from "@/lib/coach/checkin";
+import { NO_QUICK_INPUTS, runCheckin, type CheckinInput, type SelectExercises } from "@/lib/coach/checkin";
 import type { AiSelection, LibraryExercise } from "@/lib/coach/types";
 import { buildEnforcement, NO_PLAN_ENFORCEMENT } from "@/lib/plan/enforcement";
 import type { PlanItem } from "@/lib/plan/types";
@@ -15,6 +15,11 @@ function input(overrides: Partial<CheckinInput> = {}): CheckinInput {
     enforcement: NO_PLAN_ENFORCEMENT,
     library,
     doneThisWeek: {},
+    quick: NO_QUICK_INPUTS,
+    followupAsked: true,
+    mode: { kind: "coach" },
+    level: 3,
+    extraUrgentPhrases: [],
     ...overrides,
   };
 }
@@ -33,7 +38,7 @@ function selection(overrides: Partial<AiSelection> = {}): AiSelection {
 
 const ai = (result: AiSelection): SelectExercises => vi.fn(async () => result);
 const planItem = (overrides: Partial<PlanItem>): PlanItem => ({
-  id: "1", kind: "restriction", text: "x", source_quote: "x", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, ...overrides,
+  id: "1", kind: "restriction", text: "x", source_quote: "x", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, date: null, ...overrides,
 });
 
 describe("safety screening before the AI", () => {

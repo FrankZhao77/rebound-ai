@@ -10,7 +10,7 @@ import { DEFAULT_PAIN_LIMIT, extractPainScore } from "@/lib/safety/pain";
 import { MOVEMENT_TAGS, isMovementTag } from "@/lib/safety/tags";
 
 const item = (overrides: Partial<PlanItem>): PlanItem => ({
-  id: "1", kind: "restriction", text: "x", source_quote: "", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, ...overrides,
+  id: "1", kind: "restriction", text: "x", source_quote: "", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, date: null, ...overrides,
 });
 
 describe("extractPainScore", () => {
@@ -105,7 +105,7 @@ describe("extracted drafts", () => {
   const source = "No kneeling for  six weeks. Heel slides twice a day.";
   const raw = (overrides: object) => ({
     is_clinical_instructions: true,
-    items: [{ kind: "restriction" as const, text: "No kneeling", source_quote: "No kneeling for six weeks.", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, ...overrides }],
+    items: [{ kind: "restriction" as const, text: "No kneeling", source_quote: "No kneeling for six weeks.", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, date: null, ...overrides }],
   });
 
   it("accepts quotes despite spacing differences", () => {
@@ -149,8 +149,9 @@ function gradeLevel(text: string): number {
 }
 
 describe("the exercise library", () => {
-  it("has about 10 complete entries with valid tags", () => {
-    expect(EXERCISES.length).toBe(10);
+  it("has about 40 complete entries with valid tags", () => {
+    expect(EXERCISES.length).toBe(40);
+    expect(EXERCISES.every((exercise) => [1, 2, 3].includes(exercise.level))).toBe(true);
     expect(new Set(EXERCISES.map((exercise) => exercise.id)).size).toBe(EXERCISES.length);
     for (const exercise of EXERCISES) {
       expect(exercise.steps.length).toBeGreaterThan(0);

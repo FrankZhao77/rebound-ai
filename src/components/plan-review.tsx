@@ -27,7 +27,7 @@ export function PlanReview({ planId, initialItems }: { planId: string; initialIt
   const addItem = () =>
     setItems((current) => [
       ...current,
-      { id: crypto.randomUUID(), kind: "restriction", text: "", source_quote: "", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null },
+      { id: crypto.randomUUID(), kind: "restriction", text: "", source_quote: "", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, date: null },
     ]);
 
   return (
@@ -67,6 +67,13 @@ export function PlanReview({ planId, initialItems }: { planId: string; initialIt
                 ))}
               </div>
             </details>
+          )}
+
+          {item.kind === "date" && (
+            <label className="flex items-center gap-2 text-sm">
+              Date
+              <input type="date" value={item.date ?? ""} onChange={(event) => patch(item.id, { date: event.target.value || null })} className={`${inputClass} max-w-44`} />
+            </label>
           )}
 
           {item.kind === "pain_limit" && (

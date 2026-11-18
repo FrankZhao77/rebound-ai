@@ -1,18 +1,20 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { ROUTINES } from "../../../content/routines";
 import { aiFailureMessage, callForUser } from "@/lib/ai/client";
 import { SELECTION_INSTRUCTIONS, selectionInput, selectionSchema } from "@/lib/ai/prompts";
-import { runCheckin } from "@/lib/coach/checkin";
-import type { LibraryExercise } from "@/lib/coach/types";
-import { getEnforcement, getProfile, requireUser } from "@/lib/data/context";
+import { runCheckin, type CheckinMode, type QuickInputs } from "@/lib/coach/checkin";
+import type { SessionItem } from "@/lib/coach/types";
+import { loadCoachContext, requireUser } from "@/lib/data/context";
 import { logError, logEvent } from "@/lib/log";
-import { needsClearance } from "@/lib/safety/concerning";
 import { GENERIC_SCOPE_REPLY, scopeReplies } from "@/lib/safety/scope";
 import { URGENT_RULES, urgentNeedsCrisisLine } from "@/lib/safety/urgent";
 
 export type CheckinResult =
   | { type: "error"; message: string }
+  | { type: "ai_failed"; message: string; routines: { id: string; name: string }[]; canRepeat: boolean }
+  | { type: "followup"; missing: ("minutes" | "pain")[] }
   | { type: "urgent"; labels: string[]; crisisLine: boolean }
   | { type: "pain"; score: number; limit: number; fromClinician: boolean }
   | { type: "scope"; replies: string[] }
@@ -20,45 +22,49 @@ export type CheckinResult =
   | { type: "no_session"; metNames: string[] }
   | null;
 
+const ENERGY = ["low", "ok", "high"] as const;
+const SORENESS = ["none", "mild", "moderate", "high"] as const;
+
+function pick<T extends string>(value: FormDataEntryValue | null, options: readonly T[]): T | null {
+  return options.includes(value as T) ? (value as T) : null;
+}
+
+function readQuick(formData: FormData): QuickInputs {
+  const minutes = Number(formData.get("minutes"));
+  const painRaw = formData.get("pain");
+  const pain = painRaw === null || painRaw === "" ? null : Number(painRaw);
+  return {
+    minutes: Number.isInteger(minutes) && minutes >= 1 && minutes <= 120 ? minutes : null,
+    energy: pick(formData.get("energy"), ENERGY),
+    soreness: pick(formData.get("soreness"), SORENESS),
+    pain: pain !== null && Number.isInteger(pain) && pain >= 0 && pain <= 10 ? pain : null,
+    keepEasy: formData.get("keep_easy") === "on",
+  };
+}
+
 export async function submitCheckin(_: CheckinResult, formData: FormData): Promise<CheckinResult> {
   const text = String(formData.get("body") ?? "").trim();
-  if (text.length < 3) return { type: "error", message: "Tell us how you're feeling today first." };
+  const quick = readQuick(formData);
+  const hasQuick = quick.minutes !== null || quick.energy !== null || quick.soreness !== null || quick.pain !== null;
+  if (text.length < 3 && !hasQuick) return { type: "error", message: "Tell us how you're feeling, or tap a few quick answers first." };
   if (text.length > 2000) return { type: "error", message: "Please keep your check-in under 2,000 characters." };
 
   const { supabase, userId } = await requireUser();
-  const week = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const context = await loadCoachContext(supabase, userId);
 
-  const [profile, enforcement, intakeResult, libraryResult, logsResult] = await Promise.all([
-    getProfile(supabase, userId),
-    getEnforcement(supabase, userId),
-    supabase.from("intakes").select("*").eq("user_id", userId).maybeSingle(),
-    // Reviewers can read pending entries too, so approval is always checked here as well.
-    supabase.from("exercises").select("*").eq("status", "approved"),
-    supabase.from("exercise_logs").select("item_key").eq("user_id", userId).eq("status", "done").like("item_key", "rx:%").gte("logged_at", week),
-  ]);
-
-  const doneThisWeek: Record<string, number> = {};
-  for (const row of logsResult.data ?? []) {
-    doneThisWeek[row.item_key] = (doneThisWeek[row.item_key] ?? 0) + 1;
+  const modeField = String(formData.get("mode") ?? "coach");
+  let mode: CheckinMode = { kind: "coach" };
+  if (modeField === "repeat") {
+    const { data: last } = await supabase.from("sessions").select("items").eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const ids = ((last?.items ?? []) as SessionItem[]).flatMap((item) => (item.source === "library" ? [item.exerciseId] : []));
+    mode = { kind: "routine", source: "repeat", name: "Your last session, rechecked against today's limits", exerciseIds: ids };
+  } else if (modeField.startsWith("routine:")) {
+    const routine = ROUTINES.find((candidate) => `routine:${candidate.id}` === modeField);
+    if (routine) mode = { kind: "routine", source: "fallback", name: routine.name, exerciseIds: routine.exerciseIds };
   }
 
-  const intake = intakeResult.data;
   const outcome = await runCheckin(
-    {
-      text,
-      tracks: profile.tracks,
-      enforcement,
-      library: (libraryResult.data ?? []) as LibraryExercise[],
-      doneThisWeek,
-      intake: intake
-        ? {
-            equipment: intake.equipment,
-            minutesPerSession: intake.minutes_per_session,
-            clearanceRequired: needsClearance(intake.concerning, intake.health_history),
-            clearanceConfirmed: intake.clearance_confirmed_at !== null,
-          }
-        : null,
-    },
+    { ...context, text, quick, mode, followupAsked: formData.get("followup_asked") === "1" },
     async ({ text: body, candidates, maxMinutes }) =>
       callForUser(userId, {
         kind: "select_session",
@@ -70,14 +76,19 @@ export async function submitCheckin(_: CheckinResult, formData: FormData): Promi
       }),
   );
 
+  if (outcome.kind === "needs_followup") return { type: "followup", missing: outcome.missing };
+
   const { data: checkin, error: checkinError } = await supabase
     .from("checkins")
     .insert({
       user_id: userId,
       body: text,
       outcome: outcome.kind,
-      minutes: outcome.kind === "session" ? outcome.minutes : null,
-      pain_score: outcome.kind === "pain_flag" ? outcome.score : outcome.kind === "session" ? outcome.painScore : null,
+      energy: quick.energy,
+      soreness: quick.soreness,
+      keep_easy: quick.keepEasy,
+      minutes: outcome.kind === "session" ? outcome.minutes : quick.minutes,
+      pain_score: outcome.kind === "pain_flag" ? outcome.score : outcome.kind === "session" ? outcome.painScore : quick.pain,
     })
     .select("id")
     .single();
@@ -96,7 +107,10 @@ export async function submitCheckin(_: CheckinResult, formData: FormData): Promi
       await recordEvent("urgent", outcome.codes);
       return {
         type: "urgent",
-        labels: URGENT_RULES.filter((rule) => outcome.codes.includes(rule.code)).map((rule) => rule.label),
+        labels: [
+          ...URGENT_RULES.filter((rule) => outcome.codes.includes(rule.code)).map((rule) => rule.label),
+          ...(outcome.codes.includes("reviewer_phrase") ? ["A symptom on the reviewer's list"] : []),
+        ],
         crisisLine: urgentNeedsCrisisLine(outcome.codes),
       };
     case "pain_flag":
@@ -117,9 +131,16 @@ export async function submitCheckin(_: CheckinResult, formData: FormData): Promi
       return { type: "no_session", metNames: [] };
     case "plan_met":
       return { type: "no_session", metNames: outcome.metNames };
-    case "ai_failed":
+    case "ai_failed": {
       logEvent("checkin.ai_failed", { reason: outcome.reason });
-      return { type: "error", message: aiFailureMessage(outcome.reason) };
+      const { count } = await supabase.from("sessions").select("id", { count: "exact", head: true }).eq("user_id", userId);
+      return {
+        type: "ai_failed",
+        message: aiFailureMessage(outcome.reason),
+        routines: ROUTINES.map((routine) => ({ id: routine.id, name: routine.name })),
+        canRepeat: (count ?? 0) > 0,
+      };
+    }
     case "session": {
       const { data: session, error } = await supabase
         .from("sessions")
@@ -129,6 +150,9 @@ export async function submitCheckin(_: CheckinResult, formData: FormData): Promi
           focus: outcome.focus,
           minutes: outcome.minutes,
           items: outcome.items,
+          kind: outcome.source,
+          reason: outcome.reason,
+          level: outcome.level,
         })
         .select("id")
         .single();
@@ -136,7 +160,8 @@ export async function submitCheckin(_: CheckinResult, formData: FormData): Promi
         logError("session.save_failed", error);
         return { type: "error", message: "We couldn't save your session. Please try again." };
       }
-      if (outcome.removedIds.length > 0) await recordEvent("restriction_violation", [], session.id);
+      // Exercise ids only, so the dashboard can show what was blocked without health details.
+      if (outcome.removedIds.length > 0) await recordEvent("restriction_violation", outcome.removedIds.slice(0, 10), session.id);
       redirect(`/session/${session.id}${outcome.metNames.length > 0 ? "?met=1" : ""}`);
     }
   }

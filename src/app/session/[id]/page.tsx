@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
-import { LogForm } from "@/components/log-form";
+import { LogForm, SwapForm, type LoggedEntry } from "@/components/log-form";
 import { Alert, Card, PageTitle } from "@/components/ui";
+import { todaysRules, NO_QUICK_INPUTS } from "@/lib/coach/checkin";
+import { eligibleExercises, swapOptions } from "@/lib/coach/session";
 import type { SessionItem } from "@/lib/coach/types";
-import { getEnforcement, isReviewer, requireUser } from "@/lib/data/context";
+import { isReviewer, loadCoachContext, requireUser } from "@/lib/data/context";
 
 function focusTitle(focus: string): string {
   return focus === "full body" ? "Today's session" : `Today's session: ${focus}`;
@@ -14,18 +16,27 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
   const { id } = await params;
   const { met } = await searchParams;
   const { supabase, userId } = await requireUser();
-  const [{ data: session }, { data: logs }, reviewer, enforcement] = await Promise.all([
+  const [{ data: session }, { data: logs }, reviewer, context] = await Promise.all([
     supabase.from("sessions").select("*").eq("id", id).maybeSingle(),
-    supabase.from("exercise_logs").select("item_key, status, pain_score").eq("session_id", id),
+    supabase.from("exercise_logs").select("item_key, status, pain_score, effort, note").eq("session_id", id),
     isReviewer(supabase),
-    getEnforcement(supabase, userId),
+    loadCoachContext(supabase, userId),
   ]);
   if (!session) notFound();
 
   const items = session.items as SessionItem[];
-  const logFor = (key: string) => logs?.find((log) => log.item_key === key) ?? null;
+  const logFor = (key: string) => (logs?.find((log) => log.item_key === key) ?? null) as LoggedEntry | null;
   const stopped = session.status === "stopped";
   const hasPrescribed = items.some((item) => item.source === "prescribed");
+
+  const eligible = eligibleExercises(context.library, {
+    blockedTags: context.enforcement.blockedTags,
+    blockAllAdditions: context.enforcement.blockAllAdditions,
+    equipment: context.intake?.equipment ?? [],
+    rehab: context.tracks.includes("rehab"),
+    ...todaysRules(NO_QUICK_INPUTS, session.level ?? context.level),
+  });
+  const inSession = items.flatMap((item) => (item.source === "library" ? [item.exerciseId] : []));
 
   return (
     <AppShell reviewer={reviewer}>
@@ -35,16 +46,27 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
       />
 
       <div className="space-y-4">
+        {session.reason && (
+          <p className="rounded-xl bg-brand-soft px-4 py-3 text-sm text-brand-dark"><span className="font-semibold">Why this session:</span> {session.reason}</p>
+        )}
         {stopped && (
           <Alert tone="danger" title="Stop this session">
-            <p>The pain you logged is above your limit of {enforcement.painLimit}/10. Please stop and contact your clinician. This has been saved to your history.</p>
+            <p>The pain you logged is above your limit of {context.enforcement.painLimit}/10. Please stop and contact your clinician. This has been saved to your history.</p>
           </Alert>
         )}
-        {session.status === "complete" && <Alert tone="info" title="Session complete"><p>Your log is saved. <Link href="/history" className="underline">See your history</Link></p></Alert>}
+        {session.status === "complete" && <Alert tone="info" title="Session complete"><p>Nice work. Every session counts, however short. <Link href="/progress" className="underline">See your progress</Link></p></Alert>}
         {met === "1" && <Alert tone="info"><p>Some prescribed exercises aren&apos;t shown because you&apos;ve done them as often as prescribed this week.</p></Alert>}
+        {session.status === "active" && <p className="text-xs text-muted">Each exercise saves as you log it, so you can leave and come back from Today.</p>}
 
         {items.map((item) => {
           const logged = logFor(item.key);
+          if (logged?.status === "swapped") {
+            return (
+              <Card key={item.key} data-testid="session-item-swapped" className="opacity-70">
+                <p className="text-sm"><span className="font-semibold">{item.name}</span>: swapped{logged.pain_score !== null ? `, pain ${logged.pain_score}/10` : ""}</p>
+              </Card>
+            );
+          }
           return (
             <Card key={item.key} data-testid="session-item">
               {item.source === "prescribed" ? (
@@ -69,6 +91,13 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
                 </>
               )}
               {!stopped && <LogForm sessionId={session.id} itemKey={item.key} itemName={item.name} logged={logged} />}
+              {!stopped && item.source === "library" && !logged && (
+                <SwapForm
+                  sessionId={session.id}
+                  itemKey={item.key}
+                  options={swapOptions(item, context.library, eligible, inSession).map((option) => ({ id: option.id, name: option.name, dose: option.dose }))}
+                />
+              )}
               {stopped && logged && <p className="mt-2 text-sm text-muted">Logged as {logged.status}</p>}
             </Card>
           );

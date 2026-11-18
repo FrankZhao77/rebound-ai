@@ -12,6 +12,7 @@ export type LibraryExercise = {
   easier: string;
   stop_when: string;
   low_intensity: boolean;
+  level: number;
 };
 
 export type SessionItem =
@@ -48,6 +49,8 @@ export const FOCUS_AREAS = [
   "knees",
   "calves",
   "ankles",
+  "core",
+  "neck",
   "full body",
 ] as const;
 
@@ -68,6 +71,7 @@ export type CheckinOutcome =
   | { kind: "needs_clearance" }
   | { kind: "needs_intake" }
   | { kind: "needs_plan" }
+  | { kind: "needs_followup"; missing: ("minutes" | "pain")[] }
   | { kind: "library_empty" }
   | { kind: "pain_flag"; score: number; limit: number; fromClinician: boolean }
   | { kind: "no_compliant_session" }
@@ -75,6 +79,9 @@ export type CheckinOutcome =
   | { kind: "ai_failed"; reason: string }
   | {
       kind: "session";
+      source: "coach" | "fallback" | "repeat";
+      reason: string;
+      level: number;
       focus: FocusArea;
       minutes: number;
       painScore: number | null;

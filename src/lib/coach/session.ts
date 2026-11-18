@@ -1,4 +1,5 @@
 import type { MovementTag } from "@/lib/safety/tags";
+import type { QuickInputs } from "./checkin";
 import type { FocusArea, LibraryExercise, SessionItem } from "./types";
 
 export function extractMinutes(text: string): number | null {
@@ -20,6 +21,8 @@ export type CandidateRules = {
   blockAllAdditions: boolean;
   equipment: readonly string[];
   rehab: boolean;
+  maxLevel: number;
+  gentleOnly: boolean;
 };
 
 // Everything the AI is allowed to choose from. Rehab users only get gentle additions, so the
@@ -30,6 +33,8 @@ export function eligibleExercises(library: readonly LibraryExercise[], rules: Ca
     (exercise) =>
       !violatesRestrictions(exercise, rules.blockedTags) &&
       exercise.equipment.every((item) => rules.equipment.includes(item)) &&
+      exercise.level <= rules.maxLevel &&
+      (!rules.gentleOnly || exercise.low_intensity) &&
       (!rules.rehab || (exercise.low_intensity && exercise.category !== "strength")),
   );
 }
@@ -80,7 +85,30 @@ export function enforceSelection(
       total += exercise.minutes;
     }
   }
+  // On a very short day, still offer the shortest exercise that fits.
+  if (exercises.length === 0) {
+    const shortest = [...eligible].sort((a, b) => a.minutes - b.minutes)[0];
+    if (shortest && shortest.minutes <= maxMinutes) exercises.push(shortest);
+  }
   return { exercises, removedIds };
+}
+
+// Alternatives for a swap (KAN-15): same purpose, all of today's rules, not already in the session.
+export function swapOptions(
+  original: { exerciseId: string; minutes: number },
+  library: readonly LibraryExercise[],
+  eligible: readonly LibraryExercise[],
+  inSession: readonly string[],
+): LibraryExercise[] {
+  const source = library.find((exercise) => exercise.id === original.exerciseId);
+  if (!source) return [];
+  const overlap = (exercise: LibraryExercise) => exercise.body_areas.filter((area) => source.body_areas.includes(area)).length;
+  return eligible
+    .filter((exercise) => exercise.id !== source.id && !inSession.includes(exercise.id))
+    .filter((exercise) => exercise.category === source.category || (source.category !== "strength" && exercise.category !== "strength"))
+    .filter((exercise) => overlap(exercise) > 0 && exercise.minutes <= original.minutes + 1)
+    .sort((a, b) => overlap(b) - overlap(a))
+    .slice(0, 3);
 }
 
 export function toSessionItem(exercise: LibraryExercise, isAddition: boolean): SessionItem {
@@ -97,4 +125,27 @@ export function toSessionItem(exercise: LibraryExercise, isAddition: boolean): S
     easier: exercise.easier,
     stopWhen: exercise.stop_when,
   };
+}
+
+// A short reason for the session, written by code from what it used (KAN-38), never by the AI.
+export function sessionReason(args: {
+  focus: FocusArea;
+  minutes: number;
+  quick: QuickInputs;
+  level: number;
+  restricted: boolean;
+  rehab: boolean;
+  routineName: string | null;
+}): string {
+  const parts: string[] = [];
+  if (args.routineName) parts.push(`${args.routineName}, because the coach was unavailable.`);
+  else parts.push(args.focus === "full body" ? `A full-body mix to fit your ${args.minutes} minutes.` : `Focused on your ${args.focus} to fit your ${args.minutes} minutes.`);
+  if (args.rehab) parts.push("Your clinician's exercises come first, and the app only adds gentle extras.");
+  if (args.quick.keepEasy) parts.push("Kept easy, as you asked.");
+  else if (args.quick.energy === "low") parts.push("Kept gentle because your energy is low.");
+  else if (args.quick.soreness === "high") parts.push("Kept gentle because you're very sore.");
+  else if (args.quick.soreness === "moderate") parts.push("Eased off a little because you're sore.");
+  if (args.restricted) parts.push("Leaves out movements your clinician ruled out.");
+  if (!args.rehab) parts.push(`Uses exercises up to level ${args.level} of 3.`);
+  return parts.join(" ");
 }

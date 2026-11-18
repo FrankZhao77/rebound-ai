@@ -2,14 +2,32 @@ import type { Enforcement } from "@/lib/plan/enforcement";
 import { extractPainScore, isOverPainLimit } from "@/lib/safety/pain";
 import { screenScope } from "@/lib/safety/scope";
 import { screenUrgent } from "@/lib/safety/urgent";
-import { enforceSelection, eligibleExercises, extractMinutes, toSessionItem } from "./session";
-import type { AiSelection, CheckinOutcome, LibraryExercise, SessionItem } from "./types";
+import { enforceSelection, eligibleExercises, extractMinutes, sessionReason, toSessionItem } from "./session";
+import type { AiSelection, CheckinOutcome, FocusArea, LibraryExercise, SessionItem } from "./types";
 
 // Rehab sessions center on the clinician's plan, so app additions stay short.
 export const REHAB_ADDITION_MAX_MINUTES = 5;
 
+export type QuickInputs = {
+  minutes: number | null;
+  energy: "low" | "ok" | "high" | null;
+  soreness: "none" | "mild" | "moderate" | "high" | null;
+  pain: number | null;
+  keepEasy: boolean;
+};
+
+export const NO_QUICK_INPUTS: QuickInputs = { minutes: null, energy: null, soreness: null, pain: null, keepEasy: false };
+
+// "coach" asks the AI to choose. A routine skips the AI but goes through every other check.
+export type CheckinMode =
+  | { kind: "coach" }
+  | { kind: "routine"; source: "fallback" | "repeat"; name: string; exerciseIds: readonly string[] };
+
 export type CheckinInput = {
   text: string;
+  quick: QuickInputs;
+  followupAsked: boolean;
+  mode: CheckinMode;
   tracks: readonly string[];
   intake: {
     equipment: readonly string[];
@@ -20,6 +38,8 @@ export type CheckinInput = {
   enforcement: Enforcement;
   library: readonly LibraryExercise[];
   doneThisWeek: Readonly<Record<string, number>>;
+  level: number;
+  extraUrgentPhrases: readonly string[];
 };
 
 export type SelectExercises = (args: {
@@ -28,17 +48,38 @@ export type SelectExercises = (args: {
   maxMinutes: number;
 }) => Promise<AiSelection>;
 
+const PAIN_MENTIONED = /\b(pain|painful|hurt|hurts|hurting|ache|aches|aching|sore|soreness)\b/i;
+
+// What code knows about today before the AI runs, from quick inputs first, then the text.
+export function readCheckin(text: string, quick: QuickInputs) {
+  const textPain = extractPainScore(text);
+  const pain = quick.pain === null && textPain === null ? null : Math.max(quick.pain ?? -1, textPain ?? -1);
+  return {
+    minutes: quick.minutes ?? extractMinutes(text),
+    pain,
+    painMentioned: pain !== null || PAIN_MENTIONED.test(text),
+  };
+}
+
+// Narrows the eligible list to suit today: gentler choices when tired, sore or asked for, and
+// nothing above the user's progression level.
+export function todaysRules(quick: QuickInputs, level: number) {
+  const gentleOnly = quick.keepEasy || quick.energy === "low" || quick.soreness === "high";
+  const maxLevel = gentleOnly ? 1 : quick.soreness === "moderate" ? Math.min(level, 2) : level;
+  return { gentleOnly, maxLevel };
+}
+
 // Rules run in a fixed order: code screens first, the AI only picks from what's left,
 // and code checks the AI's answer before the user sees anything.
 export async function runCheckin(input: CheckinInput, selectExercises: SelectExercises): Promise<CheckinOutcome> {
-  const { text, tracks, intake, enforcement, library, doneThisWeek } = input;
+  const { text, quick, tracks, intake, enforcement, library, doneThisWeek, mode } = input;
+  const stated = readCheckin(text, quick);
 
-  const urgent = screenUrgent(text);
+  const urgent = screenUrgent(text, input.extraUrgentPhrases);
   if (urgent.length > 0) return { kind: "urgent", codes: urgent };
 
-  const statedPain = extractPainScore(text);
-  if (statedPain !== null && isOverPainLimit(statedPain, enforcement.painLimit)) {
-    return { kind: "pain_flag", score: statedPain, limit: enforcement.painLimit, fromClinician: enforcement.painLimitFromClinician };
+  if (stated.pain !== null && isOverPainLimit(stated.pain, enforcement.painLimit)) {
+    return { kind: "pain_flag", score: stated.pain, limit: enforcement.painLimit, fromClinician: enforcement.painLimitFromClinician };
   }
 
   const scope = screenScope(text);
@@ -50,6 +91,15 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
   const rehab = tracks.includes("rehab");
   if (rehab && !enforcement.hasConfirmedPlan) return { kind: "needs_plan" };
 
+  // At most one follow-up, and only before the AI would run.
+  const missing = [
+    ...(stated.minutes === null ? (["minutes"] as const) : []),
+    ...(!stated.painMentioned ? (["pain"] as const) : []),
+  ];
+  if (mode.kind === "coach" && !input.followupAsked && missing.length > 0) {
+    return { kind: "needs_followup", missing: [...missing] };
+  }
+
   const metNames: string[] = [];
   const prescribedItems: SessionItem[] = [];
   if (rehab) {
@@ -57,58 +107,72 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
       if (rx.perWeek !== null && (doneThisWeek[rx.key] ?? 0) >= rx.perWeek) {
         metNames.push(rx.name);
       } else {
-        prescribedItems.push({
-          key: rx.key,
-          source: "prescribed",
-          name: rx.name,
-          dose: rx.dose,
-          perWeek: rx.perWeek,
-          sourceQuote: rx.sourceQuote,
-        });
+        prescribedItems.push({ key: rx.key, source: "prescribed", name: rx.name, dose: rx.dose, perWeek: rx.perWeek, sourceQuote: rx.sourceQuote });
       }
     }
   }
 
+  const today = todaysRules(quick, input.level);
   const candidates = eligibleExercises(library, {
     blockedTags: enforcement.blockedTags,
     blockAllAdditions: enforcement.blockAllAdditions,
     equipment: intake.equipment,
     rehab,
+    maxLevel: today.maxLevel,
+    gentleOnly: today.gentleOnly,
   });
 
   if (library.length === 0 && prescribedItems.length === 0) return { kind: "library_empty" };
 
-  const statedMinutes = extractMinutes(text);
-  const available = Math.min(statedMinutes ?? intake.minutesPerSession, 120);
+  const available = Math.min(stated.minutes ?? intake.minutesPerSession, 120);
   const additionLimit = rehab ? Math.min(available, REHAB_ADDITION_MAX_MINUTES) : available;
+  const reasonBase = {
+    minutes: available,
+    quick,
+    level: today.maxLevel,
+    restricted: enforcement.blockedTags.length > 0 || enforcement.blockAllAdditions,
+    rehab,
+  };
 
   if (candidates.length === 0) {
     if (prescribedItems.length > 0) {
-      return { kind: "session", focus: "full body", minutes: 0, painScore: statedPain, items: prescribedItems, removedIds: [], metNames };
+      return {
+        kind: "session", source: mode.kind === "coach" ? "coach" : mode.source, focus: "full body", minutes: 0,
+        painScore: stated.pain, items: prescribedItems, removedIds: [], metNames, level: today.maxLevel,
+        reason: sessionReason({ ...reasonBase, focus: "full body", routineName: null }),
+      };
     }
     return metNames.length > 0 ? { kind: "plan_met", metNames } : { kind: "no_compliant_session" };
   }
 
   let selection: AiSelection;
-  try {
-    selection = await selectExercises({ text, candidates, maxMinutes: additionLimit });
-  } catch (error) {
-    return { kind: "ai_failed", reason: error instanceof Error && "reason" in error ? String(error.reason) : "unavailable" };
+  if (mode.kind === "routine") {
+    selection = { minutes_available: null, pain_score: null, focus_area: "full body", urgent_concern: false, out_of_scope: false, exercise_ids: [...mode.exerciseIds] };
+  } else {
+    try {
+      selection = await selectExercises({ text: describeCheckin(text, quick), candidates, maxMinutes: additionLimit });
+    } catch (error) {
+      return { kind: "ai_failed", reason: error instanceof Error && "reason" in error ? String(error.reason) : "unavailable" };
+    }
   }
 
   // The AI can only add caution here. It can never clear a flag raised above.
   if (selection.urgent_concern) return { kind: "urgent", codes: ["ai_flagged"] };
-  const painScore = Math.max(statedPain ?? -1, selection.pain_score ?? -1);
+  const painScore = Math.max(stated.pain ?? -1, selection.pain_score ?? -1);
   if (isOverPainLimit(painScore, enforcement.painLimit)) {
     return { kind: "pain_flag", score: painScore, limit: enforcement.painLimit, fromClinician: enforcement.painLimitFromClinician };
   }
   if (selection.out_of_scope) return { kind: "out_of_scope", codes: ["ai_flagged"] };
 
-  const maxMinutes = statedMinutes !== null || selection.minutes_available === null
+  const maxMinutes = stated.minutes !== null || selection.minutes_available === null
     ? additionLimit
     : Math.min(selection.minutes_available, additionLimit);
+  const focus: FocusArea = selection.focus_area;
 
-  const { exercises, removedIds } = enforceSelection(selection.exercise_ids, candidates, maxMinutes, selection.focus_area);
+  // A routine keeps only the listed exercises that pass; the AI's picks can be topped up.
+  const { exercises, removedIds } = mode.kind === "routine"
+    ? enforceSelection(mode.exerciseIds, candidates.filter((exercise) => mode.exerciseIds.includes(exercise.id)), maxMinutes, focus)
+    : enforceSelection(selection.exercise_ids, candidates, maxMinutes, focus);
   const items: SessionItem[] = [...prescribedItems, ...exercises.map((exercise) => toSessionItem(exercise, rehab))];
 
   if (items.length === 0) {
@@ -117,11 +181,27 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
 
   return {
     kind: "session",
-    focus: selection.focus_area,
+    source: mode.kind === "coach" ? "coach" : mode.source,
+    focus,
     minutes: exercises.reduce((sum, exercise) => sum + exercise.minutes, 0),
     painScore: painScore >= 0 ? painScore : null,
     items,
-    removedIds,
+    removedIds: mode.kind === "routine" ? [] : removedIds,
     metNames,
+    level: today.maxLevel,
+    reason: sessionReason({ ...reasonBase, minutes: Math.min(available, maxMinutes), focus, routineName: mode.kind === "routine" ? mode.name : null }),
   };
+}
+
+// The text the AI reads: the user's words plus their quick inputs.
+export function describeCheckin(text: string, quick: QuickInputs): string {
+  const parts = [
+    quick.minutes !== null ? `Time available: ${quick.minutes} minutes.` : null,
+    quick.energy ? `Energy: ${quick.energy}.` : null,
+    quick.soreness ? `Soreness: ${quick.soreness}.` : null,
+    quick.pain !== null ? `Pain: ${quick.pain}/10.` : null,
+    quick.keepEasy ? "Wants an easy day." : null,
+    text || null,
+  ];
+  return parts.filter(Boolean).join(" ");
 }
