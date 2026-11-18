@@ -6,8 +6,9 @@ import { z } from "zod";
 import { requireUser } from "@/lib/data/context";
 import { logError } from "@/lib/log";
 import { isConcerningCondition, needsClearance } from "@/lib/safety/concerning";
+import { checkGoalText, checkWeightGoal } from "@/lib/safety/weight";
 
-export type FormState = { error?: string } | null;
+export type FormState = { error?: string; saved?: string } | null;
 
 export async function acceptNotice(): Promise<void> {
   const { supabase, userId } = await requireUser();
@@ -31,35 +32,69 @@ export async function saveTracks(_: FormState, formData: FormData): Promise<Form
   redirect("/");
 }
 
+const optionalNumber = (min: number, max: number) =>
+  z.preprocess((value) => (value === "" || value === null ? null : value), z.coerce.number().min(min).max(max).nullable());
+
 const intakeSchema = z.object({
   health_history: z.string().trim().max(2000),
   baseline: z.string().trim().min(1, "Tell us about your current activity.").max(1000),
+  activity_level: z.enum(["low", "some", "active"], { message: "Choose how active you are." }),
   goals: z.string().trim().min(1, "Tell us about your goals.").max(1000),
   days_per_week: z.coerce.number().int().min(1).max(7),
   minutes_per_session: z.coerce.number().int().min(5).max(120),
+  current_weight_lbs: optionalNumber(50, 1000),
+  goal_weight_lbs: optionalNumber(50, 1000),
+  goal_weeks: optionalNumber(1, 520),
 });
 
-export async function saveIntake(_: FormState, formData: FormData): Promise<FormState> {
-  const parsed = intakeSchema.safeParse({
-    health_history: formData.get("health_history") ?? "",
-    baseline: formData.get("baseline") ?? "",
-    goals: formData.get("goals") ?? "",
-    days_per_week: formData.get("days_per_week"),
-    minutes_per_session: formData.get("minutes_per_session"),
-  });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Please check the form." };
+function readAnswers(formData: FormData) {
+  return {
+    health_history: String(formData.get("health_history") ?? ""),
+    baseline: String(formData.get("baseline") ?? ""),
+    activity_level: String(formData.get("activity_level") ?? ""),
+    goals: String(formData.get("goals") ?? ""),
+    days_per_week: String(formData.get("days_per_week") ?? ""),
+    minutes_per_session: String(formData.get("minutes_per_session") ?? ""),
+    current_weight_lbs: String(formData.get("current_weight_lbs") ?? ""),
+    goal_weight_lbs: String(formData.get("goal_weight_lbs") ?? ""),
+    goal_weeks: String(formData.get("goal_weeks") ?? ""),
+    concerning: formData.getAll("concerning").map(String).filter(isConcerningCondition),
+    equipment: formData.getAll("equipment").map(String).slice(0, 10),
+    eating_disorder: formData.get("eating_disorder") === "on",
+  };
+}
 
-  const concerning = formData.getAll("concerning").map(String).filter(isConcerningCondition);
-  const equipment = formData.getAll("equipment").map(String).slice(0, 10);
-  const clearanceNeeded = needsClearance(concerning, parsed.data.health_history);
+// "Save and finish later" keeps the answers as a draft without requiring them all (KAN-34).
+export async function saveIntake(_: FormState, formData: FormData): Promise<FormState> {
+  const answers = readAnswers(formData);
+  const { supabase, userId } = await requireUser();
+
+  if (formData.get("intent") === "draft") {
+    const { error } = await supabase.from("intake_drafts").upsert({ user_id: userId, answers, updated_at: new Date().toISOString() });
+    if (error) {
+      logError("intake.draft_failed", error);
+      return { error: "We couldn't save your draft. Please try again." };
+    }
+    return { saved: "Saved. You can come back and finish any time." };
+  }
+
+  const parsed = intakeSchema.safeParse(answers);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Please check the form." };
+  const data = parsed.data;
+
+  for (const check of [checkWeightGoal(data.current_weight_lbs, data.goal_weight_lbs, data.goal_weeks), checkGoalText(data.goals)]) {
+    if (!check.ok) return { error: check.message };
+  }
+
+  const clearanceNeeded = needsClearance(answers.concerning, data.health_history);
   const cleared = clearanceNeeded && formData.get("clearance") === "on";
 
-  const { supabase, userId } = await requireUser();
   const { error } = await supabase.from("intakes").upsert({
     user_id: userId,
-    ...parsed.data,
-    concerning,
-    equipment,
+    ...data,
+    concerning: answers.concerning,
+    equipment: answers.equipment,
+    eating_disorder: answers.eating_disorder,
     clearance_confirmed_at: cleared ? new Date().toISOString() : null,
     updated_at: new Date().toISOString(),
   });
@@ -67,6 +102,9 @@ export async function saveIntake(_: FormState, formData: FormData): Promise<Form
     logError("intake.save_failed", error);
     return { error: "We couldn't save your answers. Please try again." };
   }
+  await supabase.from("intake_drafts").delete().eq("user_id", userId);
+  // Calorie tracking stays off for anyone who reports an eating disorder history (KAN-19).
+  if (answers.eating_disorder) await supabase.from("profiles").update({ calories_enabled: false }).eq("id", userId);
   revalidatePath("/", "layout");
   redirect(clearanceNeeded && !cleared ? "/intake?clearance=1" : "/");
 }

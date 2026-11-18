@@ -1,9 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/signup"];
+const PUBLIC_PATHS = ["/login", "/signup", "/forgot"];
+// Reachable signed in or out: the reset link, the reminder job, and the install files.
+const OPEN_PATHS = ["/auth/callback", "/api/reminders", "/manifest.webmanifest", "/sw.js"];
 
 export async function proxy(request: NextRequest) {
+  if (OPEN_PATHS.includes(request.nextUrl.pathname) || request.nextUrl.pathname.startsWith("/icons/")) {
+    return NextResponse.next({ request });
+  }
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(

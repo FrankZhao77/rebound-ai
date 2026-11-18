@@ -1,14 +1,26 @@
 import Link from "next/link";
 import { logOut } from "@/app/actions/auth";
+import { setCalories } from "@/app/actions/account";
+import { DeleteAccountForm, RemindersForm, type ReminderValues } from "@/components/account-forms";
 import { AppShell } from "@/components/app-shell";
 import { NoticeText } from "@/components/notice-text";
 import { SubmitButton } from "@/components/submit-button";
-import { Card, PageTitle } from "@/components/ui";
-import { getReviewerNames, isReviewer, requireUser } from "@/lib/data/context";
+import { Alert, Card, PageTitle } from "@/components/ui";
+import { getProfile, getReviewerNames, isReviewer, requireUser } from "@/lib/data/context";
 
 export default async function SettingsPage() {
-  const { supabase } = await requireUser();
-  const [reviewers, reviewer] = await Promise.all([getReviewerNames(supabase), isReviewer(supabase)]);
+  const { supabase, userId } = await requireUser();
+  const [reviewers, reviewer, profile, { data: reminders }, { count: pushDevices }, { data: intake }] = await Promise.all([
+    getReviewerNames(supabase),
+    isReviewer(supabase),
+    getProfile(supabase, userId),
+    supabase.from("reminder_prefs").select("enabled, days, time_of_day, timezone, push, email").eq("user_id", userId).maybeSingle(),
+    supabase.from("push_subscriptions").select("id", { count: "exact", head: true }).eq("user_id", userId),
+    supabase.from("intakes").select("eating_disorder").eq("user_id", userId).maybeSingle(),
+  ]);
+  const weightTrack = profile.tracks.includes("weight");
+  const eatingDisorder = intake?.eating_disorder === true;
+
   return (
     <AppShell reviewer={reviewer}>
       <PageTitle title="Settings" />
@@ -18,15 +30,50 @@ export default async function SettingsPage() {
             <li><Link href="/tracks" className="block py-3 font-medium">Change your goals</Link></li>
             <li><Link href="/intake" className="block py-3 font-medium">Edit your details</Link></li>
             <li><Link href="/plan" className="block py-3 font-medium">Clinician instructions</Link></li>
+            <li><Link href="/progress" className="block py-3 font-medium">Your progress</Link></li>
+            {weightTrack && profile.caloriesEnabled && !eatingDisorder && <li><Link href="/food" className="block py-3 font-medium">Food log</Link></li>}
           </ul>
         </Card>
+
+        <Card>
+          <h2 className="mb-3 font-semibold">Reminders</h2>
+          <RemindersForm values={reminders as ReminderValues | null} vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? null} pushDevices={pushDevices ?? 0} />
+        </Card>
+
+        {weightTrack && (
+          <Card>
+            <h2 className="mb-2 font-semibold">Calorie tracking</h2>
+            {eatingDisorder ? (
+              <Alert tone="info">
+                <p>Calorie tracking is turned off because you shared an eating disorder history. Counting calories can make recovery harder.</p>
+                <p>If food or eating feels hard right now, please talk with your clinician. In the US you can also call or text 988 for support any time.</p>
+              </Alert>
+            ) : (
+              <form action={setCalories} className="space-y-3">
+                <p className="text-sm text-muted">Optional and off by default. You enter foods yourself, and totals are estimates.</p>
+                <label className="flex min-h-11 items-center gap-3 text-sm">
+                  <input type="checkbox" name="enabled" defaultChecked={profile.caloriesEnabled} className="size-5 accent-brand" />
+                  Turn on calorie tracking
+                </label>
+                <SubmitButton variant="secondary" className="w-full">Save</SubmitButton>
+              </form>
+            )}
+          </Card>
+        )}
+
         <Card>
           <h2 className="mb-2 font-semibold">About this app</h2>
           <NoticeText reviewers={reviewers} />
         </Card>
+
         <form action={logOut}>
           <SubmitButton variant="secondary" className="w-full" pendingLabel="Logging out…">Log out</SubmitButton>
         </form>
+
+        <Card>
+          <h2 className="mb-2 font-semibold text-danger">Delete your account</h2>
+          <DeleteAccountForm />
+        </Card>
       </div>
     </AppShell>
   );

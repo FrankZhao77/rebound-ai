@@ -23,11 +23,12 @@ export class AiFailure extends Error {
 export type StructuredRequest<T> = {
   kind: string;
   instructions: string;
-  // User content goes here as data and never into the instructions.
-  input: string;
+  // User content goes here as data and never into the instructions. A photo comes as an image part.
+  input: string | { imageDataUrl: string };
   schema: ZodType<T>;
   schemaName: string;
   maxOutputTokens: number;
+  effort?: "none" | "low";
 };
 
 // Calls the model directly, with no usage limits. Use callForUser in the app.
@@ -38,9 +39,11 @@ export async function callModel<T>(request: StructuredRequest<T>) {
     response = await client.responses.parse({
       model: process.env.OPENAI_MODEL ?? "gpt-6-luna",
       instructions: request.instructions,
-      input: request.input,
+      input: typeof request.input === "string"
+        ? request.input
+        : [{ role: "user", content: [{ type: "input_image", image_url: request.input.imageDataUrl, detail: "high" }] }],
       store: false,
-      reasoning: { effort: "low" },
+      reasoning: { effort: request.effort ?? "low" },
       max_output_tokens: request.maxOutputTokens,
       text: { format: zodTextFormat(request.schema as never, request.schemaName) },
     });
@@ -88,11 +91,18 @@ export async function callForUser<T>(userId: string, request: StructuredRequest<
     throw new AiFailure(data.result === "user_limit" ? "user_limit" : "budget_cap");
   }
 
-  const result = await callModel(request);
+  let result;
+  try {
+    result = await callModel(request);
+  } catch (error) {
+    // The dashboard counts failed calls (KAN-43). The reserved estimate stays as their cost.
+    await admin.from("ai_calls").update({ status: "error" }).eq("id", data.call_id);
+    throw error;
+  }
   const cost = result.usage.inputTokens * USD_PER_INPUT_TOKEN + result.usage.outputTokens * USD_PER_OUTPUT_TOKEN;
   await admin
     .from("ai_calls")
-    .update({ input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens, cost_usd: cost })
+    .update({ input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens, cost_usd: cost, status: "ok" })
     .eq("id", data.call_id);
   return result.data;
 }
