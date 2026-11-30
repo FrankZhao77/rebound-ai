@@ -8,6 +8,7 @@ import { DEFAULT_PAIN_LIMIT } from "@/lib/safety/pain";
 import { evaluatePacing, type ActivityLevel, type PacingResult } from "@/lib/safety/pacing";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { otherConditionTexts } from "./conditions";
 
 export type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -128,13 +129,14 @@ export async function getPacing(
 export async function loadCoachContext(supabase: Db, userId: string) {
   const week = new Date(Date.now() - WEEK_MS).toISOString();
   const settings = await getSafetySettings(supabase);
-  const [profile, enforcement, intakeResult, libraryResult, logsResult] = await Promise.all([
+  const [profile, enforcement, intakeResult, libraryResult, logsResult, otherConditions] = await Promise.all([
     getProfile(supabase, userId),
     getEnforcement(supabase, userId, settings.defaultPainLimit),
     supabase.from("intakes").select("*").eq("user_id", userId).maybeSingle(),
     // Reviewers can read pending entries too, so approval is always checked here as well.
     supabase.from("exercises").select("*").eq("status", "approved"),
     supabase.from("exercise_logs").select("item_key").eq("user_id", userId).eq("status", "done").like("item_key", "rx:%").gte("logged_at", week),
+    otherConditionTexts(supabase, userId),
   ]);
 
   const doneThisWeek: Record<string, number> = {};
@@ -162,7 +164,7 @@ export async function loadCoachContext(supabase: Db, userId: string) {
       ? {
           equipment: intake.equipment as string[],
           minutesPerSession: intake.minutes_per_session as number,
-          clearanceRequired: needsClearance(intake.concerning, intake.health_history),
+          clearanceRequired: needsClearance(intake.concerning, intake.health_history, otherConditions),
           clearanceConfirmed: intake.clearance_confirmed_at !== null,
         }
       : null,

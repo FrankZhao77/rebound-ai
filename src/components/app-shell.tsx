@@ -7,7 +7,7 @@ export function AppShell({ children, reviewer = false }: { children: React.React
         <Link href="/" className="text-sm font-bold text-brand-dark">Rebound AI</Link>
         <div className="flex items-center gap-3 text-sm text-muted">
           <Link href="/today" className="py-2 hover:text-ink">Today</Link>
-          <Link href="/history" className="py-2 hover:text-ink">History</Link>
+          <Link href="/profile" className="py-2 hover:text-ink">Profile</Link>
           {reviewer && <Link href="/review" className="py-2 hover:text-ink">Review</Link>}
           <Link href="/settings" className="py-2 hover:text-ink">Settings</Link>
         </div>

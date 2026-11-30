@@ -85,6 +85,7 @@ export function IntakeForm({ values, showClearance, weightTrack, fromDraft }: {
             <Field label="Goal (lbs)"><input name="goal_weight_lbs" type="number" inputMode="decimal" min={50} max={1000} step="0.1" defaultValue={shown?.goal_weight_lbs ?? ""} className={inputClass} /></Field>
             <Field label="Weeks"><input name="goal_weeks" type="number" inputMode="numeric" min={1} max={520} defaultValue={shown?.goal_weeks ?? ""} className={inputClass} /></Field>
           </div>
+          <input type="hidden" name="ed_shown" value="1" />
           <CheckOption name="eating_disorder" label="I have an eating disorder, now or in the past" defaultChecked={shown?.eating_disorder} />
         </fieldset>
       )}

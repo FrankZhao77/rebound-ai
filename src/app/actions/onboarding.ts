@@ -7,6 +7,7 @@ import { requireUser } from "@/lib/data/context";
 import { logError } from "@/lib/log";
 import { isConcerningCondition, needsClearance } from "@/lib/safety/concerning";
 import { checkGoalText, checkWeightGoal } from "@/lib/safety/weight";
+import { otherConditionTexts, syncIntakeConditions } from "@/lib/data/conditions";
 
 // Intake errors send the answers back, because React clears a form after its action runs.
 export type FormState = { error?: string; saved?: string; values?: ReturnType<typeof readAnswers> } | null;
@@ -87,15 +88,19 @@ export async function saveIntake(_: FormState, formData: FormData): Promise<Form
     if (!check.ok) return { error: check.message, values: answers };
   }
 
-  const clearanceNeeded = needsClearance(answers.concerning, data.health_history);
+  const clearanceNeeded = needsClearance(answers.concerning, data.health_history, await otherConditionTexts(supabase, userId));
   const cleared = clearanceNeeded && formData.get("clearance") === "on";
+
+  const edShown = formData.get("ed_shown") === "1";
+  await syncIntakeConditions(supabase, userId, answers.concerning, edShown ? answers.eating_disorder : null);
+  const { data: existing } = await supabase.from("intakes").select("eating_disorder").eq("user_id", userId).maybeSingle();
 
   const { error } = await supabase.from("intakes").upsert({
     user_id: userId,
     ...data,
     concerning: answers.concerning,
     equipment: answers.equipment,
-    eating_disorder: answers.eating_disorder,
+    eating_disorder: edShown ? answers.eating_disorder : (existing?.eating_disorder ?? false),
     clearance_confirmed_at: cleared ? new Date().toISOString() : null,
     updated_at: new Date().toISOString(),
   });
@@ -105,7 +110,7 @@ export async function saveIntake(_: FormState, formData: FormData): Promise<Form
   }
   await supabase.from("intake_drafts").delete().eq("user_id", userId);
   // Calorie tracking stays off for anyone who reports an eating disorder history (KAN-19).
-  if (answers.eating_disorder) await supabase.from("profiles").update({ calories_enabled: false }).eq("id", userId);
+  if (edShown && answers.eating_disorder) await supabase.from("profiles").update({ calories_enabled: false }).eq("id", userId);
   revalidatePath("/", "layout");
   redirect(clearanceNeeded && !cleared ? "/intake?clearance=1" : "/");
 }

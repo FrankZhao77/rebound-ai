@@ -72,7 +72,7 @@ export async function logExercise(_: LogState, formData: FormData): Promise<LogS
   else await markCompleteIfDone(supabase, sessionId, items);
 
   revalidatePath(`/session/${sessionId}`);
-  revalidatePath("/history");
+  revalidatePath("/profile");
   return { saved: true };
 }
 

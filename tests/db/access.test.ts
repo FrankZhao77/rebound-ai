@@ -211,3 +211,35 @@ describe("push subscriptions", () => {
     await admin.from("push_subscriptions").delete().eq("endpoint", row.endpoint);
   });
 });
+
+describe("profile: conditions and medications (KAN-46, KAN-47)", () => {
+  it("keeps conditions and medications private", async () => {
+    await alice.from("medications").insert({ user_id: aliceId, name: "Private medicine" });
+    await alice.from("conditions").insert({ user_id: aliceId, name: "Private condition" });
+    expect((await bob.from("medications").select("id")).data ?? []).toEqual([]);
+    expect((await bob.from("conditions").select("id")).data ?? []).toEqual([]);
+    expect((await bob.from("medications").insert({ user_id: aliceId, name: "Forged" })).error).not.toBeNull();
+  });
+
+  it("syncs conditions to the intake and requires fresh clearance for a new concerning one", async () => {
+    await admin.from("intakes").upsert({ user_id: bobId, days_per_week: 3, minutes_per_session: 15, concerning: [], eating_disorder: false, clearance_confirmed_at: new Date().toISOString() });
+    const { data: heart } = await bob.from("conditions").insert({ user_id: bobId, kind: "heart", name: "Heart" }).select("id").single();
+    let { data: intake } = await admin.from("intakes").select("concerning, clearance_confirmed_at").eq("user_id", bobId).single();
+    expect(intake).toMatchObject({ concerning: ["heart"], clearance_confirmed_at: null });
+
+    await admin.from("intakes").update({ clearance_confirmed_at: new Date().toISOString() }).eq("user_id", bobId);
+    await bob.from("conditions").update({ status: "past" }).eq("id", heart!.id);
+    ({ data: intake } = await admin.from("intakes").select("concerning, clearance_confirmed_at").eq("user_id", bobId).single());
+    expect(intake?.concerning).toEqual([]);
+    expect(intake?.clearance_confirmed_at).not.toBeNull();
+  });
+
+  it("turns calorie tracking off for an eating disorder history, even when marked past", async () => {
+    await admin.from("profiles").update({ calories_enabled: true }).eq("id", bobId);
+    await bob.from("conditions").insert({ user_id: bobId, kind: "eating_disorder", name: "Eating disorder", status: "past" });
+    const { data: intake } = await admin.from("intakes").select("eating_disorder").eq("user_id", bobId).single();
+    const { data: profile } = await admin.from("profiles").select("calories_enabled").eq("id", bobId).single();
+    expect(intake?.eating_disorder).toBe(true);
+    expect(profile?.calories_enabled).toBe(false);
+  });
+});

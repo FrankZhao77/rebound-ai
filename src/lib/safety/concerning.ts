@@ -31,6 +31,22 @@ export function historyLooksConcerning(history: string): boolean {
   return HISTORY_PATTERNS.some((pattern) => pattern.test(history));
 }
 
-export function needsClearance(concerning: readonly string[], history: string): boolean {
-  return concerning.length > 0 || historyLooksConcerning(history);
+// Conditions users add on their profile count too (KAN-46).
+export function needsClearance(concerning: readonly string[], history: string, otherConditions: readonly string[] = []): boolean {
+  return concerning.length > 0 || historyLooksConcerning(history) || otherConditions.some(historyLooksConcerning);
+}
+
+export const EATING_DISORDER = { id: "eating_disorder", label: "An eating disorder, now or in the past" } as const;
+
+export function conditionEffect(kind: string | null, name: string, note: string | null): string | null {
+  if (kind === EATING_DISORDER.id) return "Keeps calorie tracking turned off.";
+  if ((kind && isConcerningCondition(kind)) || historyLooksConcerning(`${name} ${note ?? ""}`)) {
+    return "While current, sessions need a clinician's clearance first.";
+  }
+  return null;
+}
+
+export function conditionLabel(kind: string): string | null {
+  if (kind === EATING_DISORDER.id) return EATING_DISORDER.label;
+  return CONCERNING_CONDITIONS.find((condition) => condition.id === kind)?.label ?? null;
 }

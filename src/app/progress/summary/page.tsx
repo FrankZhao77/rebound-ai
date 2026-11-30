@@ -8,11 +8,16 @@ const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZ
 // A printable summary to share with a clinician (KAN-26). The browser saves it as a PDF.
 export default async function SummaryPage() {
   const { supabase, userId } = await requireUser();
-  const [progress, enforcement, { data: plan }] = await Promise.all([
+  const [progress, enforcement, { data: plan }, { data: profile }] = await Promise.all([
     loadProgress(supabase, userId),
     getEnforcement(supabase, userId),
     supabase.from("clinician_plans").select("items").eq("user_id", userId).eq("status", "confirmed").maybeSingle(),
+    supabase.from("profiles").select("include_medications_in_summary").eq("id", userId).maybeSingle(),
   ]);
+  // Medications appear only if the user chose to share them (KAN-47).
+  const { data: medications } = profile?.include_medications_in_summary
+    ? await supabase.from("medications").select("id, name, dose, frequency").eq("user_id", userId).order("created_at")
+    : { data: null };
   const items = plan ? (planItemsSchema.safeParse(plan.items).data ?? []) : [];
   const first = progress.weeks[0]!.start;
 
@@ -58,6 +63,17 @@ export default async function SummaryPage() {
       )}
       <p className="mt-2 text-sm">Pain limit used: {enforcement.painLimit}/10{enforcement.painLimitFromClinician ? ", from the clinician's plan" : ", the app's default"}.</p>
       {progress.goals && <p className="mt-2 text-sm">Patient&apos;s goal: {progress.goals}</p>}
+      {medications && (
+        <>
+          <h2 className="mt-6 font-semibold">Medications the patient listed</h2>
+          {medications.length === 0 ? <p className="mt-2 text-sm">None listed.</p> : (
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+              {medications.map((medication) => <li key={medication.id}>{[medication.name, medication.dose, medication.frequency].filter(Boolean).join(", ")}</li>)}
+            </ul>
+          )}
+          <p className="mt-1 text-xs text-muted">Entered by the patient and not checked by the app.</p>
+        </>
+      )}
       <p className="mt-6 text-xs text-muted">Covers the last {PROGRESS_WEEKS} weeks. Rebound AI doesn&apos;t diagnose or interpret symptoms.</p>
     </main>
   );
