@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { finishSession } from "@/app/actions/session";
 import { AppShell } from "@/components/app-shell";
 import { LogForm, SwapForm, type LoggedEntry } from "@/components/log-form";
+import { SubmitButton } from "@/components/submit-button";
 import { Alert, Card, PageTitle } from "@/components/ui";
 import { todaysRules, NO_QUICK_INPUTS } from "@/lib/coach/checkin";
 import { eligibleExercises, swapOptions } from "@/lib/coach/session";
@@ -54,7 +56,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
             <p>The pain you logged is above your limit of {context.enforcement.painLimit}/10. Please stop and contact your clinician. This has been saved to your history.</p>
           </Alert>
         )}
-        {session.status === "complete" && <Alert tone="info" title="Session complete"><p>Nice work. Every session counts, however short. <Link href="/progress" className="underline">See your progress</Link></p></Alert>}
+        {session.status === "complete" && <Alert tone="info" title="Session complete"><p>Nice work. Every session counts, however short. <Link href="/profile?tab=progress" className="underline">See your progress</Link></p></Alert>}
         {met === "1" && <Alert tone="info"><p>Some prescribed exercises aren&apos;t shown because you&apos;ve done them as often as prescribed this week.</p></Alert>}
         {session.status === "active" && <p className="text-xs text-muted">Each exercise saves as you log it, so you can leave and come back from Today.</p>}
 
@@ -74,7 +76,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
                   <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-brand">From your clinician</p>
                   <h2 className="font-semibold">{item.name}</h2>
                   {item.dose && <p className="text-sm">{item.dose}</p>}
-                  {item.perWeek !== null && <p className="text-sm">{item.perWeek} times per week</p>}
+                  {item.perDay ? <p className="text-sm">{item.perDay} time{item.perDay === 1 ? "" : "s"} a day</p> : item.perWeek !== null && <p className="text-sm">{item.perWeek} times per week</p>}
                   {item.sourceQuote && <blockquote className="mt-2 border-l-2 border-line pl-2 text-xs text-muted">&ldquo;{item.sourceQuote}&rdquo;</blockquote>}
                   <p className="mt-2 text-xs text-muted">Do this as your clinician showed you.</p>
                 </>
@@ -102,6 +104,14 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
             </Card>
           );
         })}
+
+        {session.status === "active" && (
+          <form action={finishSession} className="space-y-2 pt-2">
+            <input type="hidden" name="session_id" value={session.id} />
+            <SubmitButton className="w-full" pendingLabel="Finishing…">Finish today&apos;s session</SubmitButton>
+            <p className="text-center text-xs text-muted">Anything you haven&apos;t logged stays unlogged. You&apos;ll go to your progress next.</p>
+          </form>
+        )}
       </div>
     </AppShell>
   );

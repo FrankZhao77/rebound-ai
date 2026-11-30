@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { expect, test, type Page } from "@playwright/test";
+import { EXERCISES } from "../../content/exercises";
 
 // Sprint 3 profile journeys at phone width, with throwaway accounts deleted afterward.
 const env: Record<string, string> = {};
@@ -12,14 +13,19 @@ for (const line of readFileSync(".env.local", "utf8").split(/\r?\n/)) {
 }
 
 const SHOTS = "test-results/screens";
+const PREFIX = `e2e-${randomUUID().slice(0, 8)}-`;
 let admin: SupabaseClient;
 const createdEmails: string[] = [];
 
-test.beforeAll(() => {
+test.beforeAll(async () => {
   admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL!, env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const rows = EXERCISES.map((exercise) => ({ ...exercise, id: `${PREFIX}${exercise.id}`, content_hash: "e2e", status: "approved" }));
+  const { error } = await admin.from("exercises").insert(rows);
+  if (error) throw error;
 });
 
 test.afterAll(async () => {
+  await admin.from("exercises").delete().like("id", `${PREFIX}%`);
   const { data } = await admin.auth.admin.listUsers({ perPage: 1000 });
   for (const user of data.users) {
     if (user.email && createdEmails.includes(user.email)) await admin.auth.admin.deleteUser(user.id);
@@ -153,4 +159,67 @@ test("profile: prescribed exercises from the confirmed plan (KAN-48)", async ({ 
   await expect(exercise.locator("blockquote")).toBeVisible();
   await expect(page.getByRole("link", { name: "Update your plan or see earlier plans" })).toBeVisible();
   await fitsPhone(page);
+});
+
+test("session: the finish button ends the session and opens the Progress tab", async ({ page }) => {
+  await signUp(page, /Prehab/);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForURL("**/today");
+  await page.getByLabel("Anything else?").fill("15 minutes, no pain, feeling good");
+  await page.getByRole("button", { name: "Get today's session" }).click();
+  await page.waitForURL("**/session/**", { timeout: 60_000 });
+  const sessionUrl = page.url();
+
+  await page.getByTestId("session-item").first().getByRole("button", { name: "Done" }).click();
+  await expect(page.getByTestId("session-item").first().getByText("Logged as done")).toBeVisible();
+  await page.getByRole("button", { name: "Finish today's session" }).click();
+  await page.waitForURL("**/profile?tab=progress");
+  await expect(page.getByRole("link", { name: "Progress" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Consistency" })).toBeVisible();
+  await expect(page.getByText(/1 of your \d planned days so far/)).toBeVisible();
+  await fitsPhone(page);
+  await accessible(page, "progress tab");
+
+  // The session is complete, so Today no longer offers to go back to it.
+  await page.goto(sessionUrl);
+  await expect(page.getByText("Session complete")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Finish today's session" })).toHaveCount(0);
+  await page.goto("/today");
+  await expect(page.getByRole("link", { name: "Go back to your current session" })).toHaveCount(0);
+
+  // Profile opens on Progress, and the old address still works.
+  await page.goto("/profile");
+  await expect(page.getByRole("link", { name: "Progress" })).toHaveAttribute("aria-current", "page");
+  await page.goto("/progress");
+  await page.waitForURL("**/profile?tab=progress");
+});
+
+test("today: counts sessions against a plan of 3 times daily (KAN-49)", async ({ page }) => {
+  await signUp(page, /Rehab/);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForURL("**/plan");
+  await page.getByLabel("Your clinician's instructions").fill("Finger flexion and extension: 10 repetitions, 3 times daily.");
+  await page.getByRole("button", { name: "Read instructions" }).click();
+  await page.waitForURL("**/plan/**", { timeout: 90_000 });
+  await page.getByRole("button", { name: "Confirm this plan" }).click();
+  await page.waitForURL("**/today");
+
+  const counter = page.getByTestId("session-counter");
+  await expect(counter).toContainText("Session 1 of 3 today");
+  await expect(counter).toContainText("You haven't done a session yet today.");
+  await page.screenshot({ path: `${SHOTS}/s3-counter.png` });
+
+  await page.getByLabel("Anything else?").fill("10 minutes, no pain");
+  await page.getByRole("button", { name: "Get today's session" }).click();
+  await page.waitForURL("**/session/**", { timeout: 60_000 });
+  await expect(page.getByText("3 times a day")).toBeVisible();
+  const prescribed = page.getByTestId("session-item").filter({ hasText: "From your clinician" }).first();
+  await prescribed.getByRole("button", { name: "Done" }).click();
+  await expect(prescribed.getByText("Logged as done")).toBeVisible();
+
+  await page.goto("/today");
+  await expect(counter).toContainText("Session 2 of 3 today");
+  await expect(counter).toContainText("You've done 1 so far.");
+  await page.goto("/profile?tab=prescriptions");
+  await expect(page.getByTestId("prescribed").first()).toContainText("Today: 1 of 3 times");
 });

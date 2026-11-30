@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { countToday, dailyTarget, DEFAULT_TIME_ZONE } from "@/lib/coach/daily";
 import type { LibraryExercise } from "@/lib/coach/types";
 import { logError } from "@/lib/log";
 import { buildEnforcement, noPlanEnforcement, type Enforcement } from "@/lib/plan/enforcement";
@@ -125,6 +126,25 @@ export async function getPacing(
   return result;
 }
 
+export async function getTimeZone(supabase: Db, userId: string): Promise<string> {
+  const { data } = await supabase.from("reminder_prefs").select("timezone").eq("user_id", userId).maybeSingle();
+  return data?.timezone ?? DEFAULT_TIME_ZONE;
+}
+
+// Sessions counted today in the user's time zone (KAN-49). Two days of rows covers every time zone.
+export async function getToday(supabase: Db, userId: string) {
+  const since = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+  const [timeZone, { data: sessions }] = await Promise.all([
+    getTimeZone(supabase, userId),
+    supabase.from("sessions").select("id, created_at, status").eq("user_id", userId).gte("created_at", since),
+  ]);
+  const ids = (sessions ?? []).map((session) => session.id);
+  const { data: logs } = ids.length
+    ? await supabase.from("exercise_logs").select("session_id, item_key, status").in("session_id", ids)
+    : { data: [] };
+  return countToday(sessions ?? [], logs ?? [], timeZone, new Date());
+}
+
 // Everything the check-in rules need about this user, read through their own access rules.
 export async function loadCoachContext(supabase: Db, userId: string) {
   const week = new Date(Date.now() - WEEK_MS).toISOString();
@@ -147,15 +167,20 @@ export async function loadCoachContext(supabase: Db, userId: string) {
   const intake = intakeResult.data;
   const rehab = profile.tracks.includes("rehab");
   const expired = planExpired(enforcement);
-  const pacing = intake
-    ? await getPacing(supabase, userId, { activity: intake.activity_level, daysPerWeek: intake.days_per_week, rehab, planExpired: expired })
-    : { level: 1, changed: false, reason: "" };
+  const [pacing, today] = await Promise.all([
+    intake
+      ? getPacing(supabase, userId, { activity: intake.activity_level, daysPerWeek: intake.days_per_week, rehab, planExpired: expired })
+      : Promise.resolve({ level: 1, changed: false, reason: "" }),
+    getToday(supabase, userId),
+  ]);
 
   return {
     tracks: profile.tracks,
     enforcement,
     library: (libraryResult.data ?? []) as LibraryExercise[],
     doneThisWeek,
+    doneToday: today.prescribedDone,
+    today: { done: today.done, target: dailyTarget(enforcement, rehab) },
     level: pacing.level,
     pacing,
     planExpired: expired,

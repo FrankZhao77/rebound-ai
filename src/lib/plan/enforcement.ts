@@ -36,6 +36,7 @@ export type PrescribedExercise = {
   name: string;
   dose: string | null;
   perWeek: number | null;
+  perDay: number | null;
   sourceQuote: string;
 };
 
@@ -65,11 +66,20 @@ export function noPlanEnforcement(defaultPainLimit: number): Enforcement {
   return { ...NO_PLAN_ENFORCEMENT, painLimit: defaultPainLimit };
 }
 
+// Times per day. Plans saved before per_day existed stored "3 times daily" as 21 a week, so a
+// weekly count above 7 that divides by 7 is read back as a daily one.
+export function dailyFrequency(item: PlanItem): number | null {
+  if (item.per_day !== null) return item.per_day;
+  if (item.per_week !== null && item.per_week > 7 && item.per_week % 7 === 0) return item.per_week / 7;
+  return null;
+}
+
 export function buildEnforcement(items: readonly PlanItem[], defaultPainLimit = DEFAULT_PAIN_LIMIT): Enforcement {
   const blockedTags = new Set<MovementTag>();
   let blockAllAdditions = false;
   const painLimits: number[] = [];
   const generalPerWeek: number[] = [];
+  const generalPerDay: number[] = [];
   let unclearPainLimit = false;
 
   for (const item of items) {
@@ -84,6 +94,8 @@ export function buildEnforcement(items: readonly PlanItem[], defaultPainLimit = 
       if (item.unclear || item.pain_limit === null) unclearPainLimit = true;
     }
     if (item.kind === "frequency" && item.per_week !== null) generalPerWeek.push(item.per_week);
+    const perDay = dailyFrequency(item);
+    if (item.kind === "frequency" && perDay !== null) generalPerDay.push(perDay);
   }
 
   // Unclear or conflicting items resolve to the more cautious reading.
@@ -91,6 +103,7 @@ export function buildEnforcement(items: readonly PlanItem[], defaultPainLimit = 
   const painLimit = painLimits.length > 0 ? Math.min(...painLimits) : defaultPainLimit;
   const dates = items.filter((item) => item.kind === "date" && item.date).map((item) => item.date as string).sort();
   const fallbackPerWeek = generalPerWeek.length > 0 ? Math.min(...generalPerWeek) : null;
+  const fallbackPerDay = generalPerDay.length > 0 ? Math.min(...generalPerDay) : null;
 
   return {
     hasConfirmedPlan: true,
@@ -105,6 +118,7 @@ export function buildEnforcement(items: readonly PlanItem[], defaultPainLimit = 
         name: item.text,
         dose: item.dose,
         perWeek: item.per_week ?? fallbackPerWeek,
+        perDay: dailyFrequency(item) ?? fallbackPerDay,
         sourceQuote: item.source_quote,
       })),
     planEndsOn: dates.at(-1) ?? null,

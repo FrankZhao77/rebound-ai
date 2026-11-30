@@ -16,6 +16,7 @@ export const extractionSchema = z.object({
       unclear: z.boolean(),
       blocked_tags: z.array(z.enum(MOVEMENT_TAG_IDS)),
       per_week: z.number().int().nullable(),
+      per_day: z.number().int().nullable(),
       pain_limit: z.number().nullable(),
       dose: z.string().nullable(),
       date: z.string().nullable(),
@@ -49,6 +50,7 @@ Rules for each item:
 - unclear: true if the wording is vague, ambiguous or conflicting.
 - blocked_tags: for a restriction, every movement it rules out, reading it broadly. Otherwise empty.
 - per_week: for prescribed_exercise or frequency, sessions per week. "Daily" is 7. A range uses the lower number and is unclear. Otherwise null.
+- per_day: for prescribed_exercise or frequency given per day, times per day: "3 times daily" is 3, and "daily" or "once a day" is 1. Then per_week is 7 times per_day. A range uses the lower number and is unclear. Otherwise null.
 - pain_limit: for pain_limit, the highest allowed pain on a 0 to 10 scale. A range uses the lower number and is unclear. Otherwise null.
 - dose: for prescribed_exercise, the sets, reps or time exactly as written. Otherwise null.
 - date: for date items, the calendar date as YYYY-MM-DD, working out relative dates like "in 6 weeks" from today's date in the input. Otherwise null. Anything marked [unreadable] is unclear.

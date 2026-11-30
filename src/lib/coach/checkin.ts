@@ -38,6 +38,8 @@ export type CheckinInput = {
   enforcement: Enforcement;
   library: readonly LibraryExercise[];
   doneThisWeek: Readonly<Record<string, number>>;
+  // Prescribed exercises done today, in the user's time zone (KAN-49). Optional for older callers.
+  doneToday?: Readonly<Record<string, number>>;
   level: number;
   extraUrgentPhrases: readonly string[];
 };
@@ -104,10 +106,12 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
   const prescribedItems: SessionItem[] = [];
   if (rehab) {
     for (const rx of enforcement.prescribed) {
-      if (rx.perWeek !== null && (doneThisWeek[rx.key] ?? 0) >= rx.perWeek) {
+      const metToday = rx.perDay !== null && (input.doneToday?.[rx.key] ?? 0) >= rx.perDay;
+      const metThisWeek = rx.perWeek !== null && (doneThisWeek[rx.key] ?? 0) >= rx.perWeek;
+      if (metToday || metThisWeek) {
         metNames.push(rx.name);
       } else {
-        prescribedItems.push({ key: rx.key, source: "prescribed", name: rx.name, dose: rx.dose, perWeek: rx.perWeek, sourceQuote: rx.sourceQuote });
+        prescribedItems.push({ key: rx.key, source: "prescribed", name: rx.name, dose: rx.dose, perWeek: rx.perWeek, perDay: rx.perDay, sourceQuote: rx.sourceQuote });
       }
     }
   }

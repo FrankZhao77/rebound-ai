@@ -21,14 +21,14 @@ export async function addWeight(_: TrackingState, formData: FormData): Promise<T
     logError("weight.save_failed", error);
     return { error: "We couldn't save that. Please try again." };
   }
-  revalidatePath("/progress");
+  revalidatePath("/profile");
   return null;
 }
 
 export async function deleteWeight(formData: FormData): Promise<void> {
   const { supabase } = await requireUser();
   await supabase.from("weight_logs").delete().eq("id", String(formData.get("id") ?? ""));
-  revalidatePath("/progress");
+  revalidatePath("/profile");
 }
 
 // The database refuses food logs unless tracking is on and no eating disorder history is reported.

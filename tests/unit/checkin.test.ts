@@ -38,7 +38,7 @@ function selection(overrides: Partial<AiSelection> = {}): AiSelection {
 
 const ai = (result: AiSelection): SelectExercises => vi.fn(async () => result);
 const planItem = (overrides: Partial<PlanItem>): PlanItem => ({
-  id: "1", kind: "restriction", text: "x", source_quote: "x", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, date: null, ...overrides,
+  id: "1", kind: "restriction", text: "x", source_quote: "x", unclear: false, blocked_tags: [], per_week: null, per_day: null, pain_limit: null, dose: null, date: null, ...overrides,
 });
 
 describe("safety screening before the AI", () => {

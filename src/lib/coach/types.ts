@@ -36,6 +36,8 @@ export type SessionItem =
       name: string;
       dose: string | null;
       perWeek: number | null;
+      // Missing on sessions saved before daily limits existed.
+      perDay?: number | null;
       sourceQuote: string;
     };
 

@@ -18,7 +18,9 @@ export const planItemSchema = z.object({
   source_quote: z.string().max(1000),
   unclear: z.boolean(),
   blocked_tags: z.array(z.enum(MOVEMENT_TAG_IDS)),
-  per_week: z.number().int().min(1).max(21).nullable(),
+  per_week: z.number().int().min(1).max(70).nullable(),
+  // Times per day, for plans like "3 times daily" (KAN-49). Older plans don't have this field.
+  per_day: z.number().int().min(1).max(10).nullable().default(null),
   pain_limit: z.number().min(0).max(10).nullable(),
   dose: z.string().max(200).nullable(),
   // For date items: the calendar date, if the text gives one. Older plans don't have this field.

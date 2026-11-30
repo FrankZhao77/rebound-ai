@@ -10,7 +10,7 @@ import { DEFAULT_PAIN_LIMIT, extractPainScore } from "@/lib/safety/pain";
 import { MOVEMENT_TAGS, isMovementTag } from "@/lib/safety/tags";
 
 const item = (overrides: Partial<PlanItem>): PlanItem => ({
-  id: "1", kind: "restriction", text: "x", source_quote: "", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, date: null, ...overrides,
+  id: "1", kind: "restriction", text: "x", source_quote: "", unclear: false, blocked_tags: [], per_week: null, per_day: null, pain_limit: null, dose: null, date: null, ...overrides,
 });
 
 describe("extractPainScore", () => {
@@ -105,7 +105,7 @@ describe("extracted drafts", () => {
   const source = "No kneeling for  six weeks. Heel slides twice a day.";
   const raw = (overrides: object) => ({
     is_clinical_instructions: true,
-    items: [{ kind: "restriction" as const, text: "No kneeling", source_quote: "No kneeling for six weeks.", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, date: null, ...overrides }],
+    items: [{ kind: "restriction" as const, text: "No kneeling", source_quote: "No kneeling for six weeks.", unclear: false, blocked_tags: [], per_week: null, per_day: null, pain_limit: null, dose: null, date: null, ...overrides }],
   });
 
   it("accepts quotes despite spacing differences", () => {

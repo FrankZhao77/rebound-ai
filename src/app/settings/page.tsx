@@ -30,7 +30,7 @@ export default async function SettingsPage() {
             <li><Link href="/tracks" className="block py-3 font-medium">Change your goals</Link></li>
             <li><Link href="/intake" className="block py-3 font-medium">Edit your details</Link></li>
             <li><Link href="/plan" className="block py-3 font-medium">Clinician instructions</Link></li>
-            <li><Link href="/progress" className="block py-3 font-medium">Your progress</Link></li>
+            <li><Link href="/profile?tab=progress" className="block py-3 font-medium">Your progress</Link></li>
             {weightTrack && profile.caloriesEnabled && !eatingDisorder && <li><Link href="/food" className="block py-3 font-medium">Food log</Link></li>}
           </ul>
         </Card>

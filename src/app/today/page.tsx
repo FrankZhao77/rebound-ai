@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { CheckinForm } from "@/components/checkin-form";
+import { counterText } from "@/lib/coach/daily";
 import { Alert, PageTitle } from "@/components/ui";
 import { isReviewer, loadCoachContext, requireUser } from "@/lib/data/context";
 
@@ -15,11 +16,25 @@ export default async function TodayPage() {
   ]);
   if (!profile?.notice_accepted_at || (profile.tracks ?? []).length === 0) redirect("/");
   const rehab = context.tracks.includes("rehab");
+  const counter = counterText(context.today.done, context.today.target);
 
   return (
     <AppShell reviewer={reviewer}>
       <PageTitle title="Today's check-in" intro="Tap a few answers. It takes under a minute." />
       <div className="mb-4 space-y-3">
+        {context.intake && (
+          <div className="rounded-xl border border-brand/20 bg-brand-soft px-4 py-3" data-testid="session-counter" role="status">
+            <p className="font-semibold text-brand-dark">{counter.headline}</p>
+            <p className="text-sm text-brand-dark">{counter.detail}</p>
+            {context.today.target > 1 && (
+              <div className="mt-2 flex gap-1.5" aria-hidden>
+                {Array.from({ length: context.today.target }, (_, index) => (
+                  <span key={index} className={`h-2 flex-1 rounded-full ${index < context.today.done ? "bg-brand" : "bg-white ring-1 ring-brand/30"}`} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {active && (
           <Alert tone="info"><Link href={`/session/${active.id}`} className="font-semibold underline">Go back to your current session</Link></Alert>
         )}

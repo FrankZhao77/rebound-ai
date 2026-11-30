@@ -35,7 +35,7 @@ const selection = (ids: string[], overrides: Partial<AiSelection> = {}): AiSelec
   minutes_available: null, pain_score: null, focus_area: "full body", urgent_concern: false, out_of_scope: false, exercise_ids: ids, ...overrides,
 });
 const item = (overrides: Partial<PlanItem>): PlanItem => ({
-  id: "1", kind: "restriction", text: "x", source_quote: "x", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, date: null, ...overrides,
+  id: "1", kind: "restriction", text: "x", source_quote: "x", unclear: false, blocked_tags: [], per_week: null, per_day: null, pain_limit: null, dose: null, date: null, ...overrides,
 });
 
 describe("quick inputs and follow-up (KAN-37)", () => {

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { todaysRules } from "@/lib/coach/checkin";
 import { eligibleExercises, swapOptions, toSessionItem } from "@/lib/coach/session";
 import type { SessionItem } from "@/lib/coach/types";
@@ -135,4 +136,17 @@ export async function swapExercise(_: LogState, formData: FormData): Promise<Log
   await markCompleteIfDone(supabase, sessionId, nextItems);
   revalidatePath(`/session/${sessionId}`);
   return replacement || !replacementId ? null : { error: "That alternative isn't available any more, so we skipped it." };
+}
+
+// Ends today's session early or once the user is done (the finish button). Exercises the user
+// didn't log stay unlogged, so history doesn't claim they were done or skipped.
+export async function finishSession(formData: FormData): Promise<void> {
+  const sessionId = String(formData.get("session_id") ?? "");
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("sessions").update({ status: "complete" }).eq("id", sessionId).eq("status", "active");
+  if (error) logError("session.finish_failed", error);
+  revalidatePath(`/session/${sessionId}`);
+  revalidatePath("/profile");
+  revalidatePath("/today");
+  redirect("/profile?tab=progress");
 }

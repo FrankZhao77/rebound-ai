@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { confirmClearance, deleteCondition, deleteMedication, setConditionStatus, setMedicationsInSummary } from "@/app/actions/profile";
 import { AppShell } from "@/components/app-shell";
+import { ProgressView } from "@/components/progress-view";
 import { AddConditionForm, EditConditionForm, MedicationForm, type MedicationValues } from "@/components/profile-forms";
 import { SubmitButton } from "@/components/submit-button";
 import { Alert, Card, CheckOption, PageTitle } from "@/components/ui";
 import type { SessionItem } from "@/lib/coach/types";
 import { listConditions, otherConditionTexts } from "@/lib/data/conditions";
-import { getEnforcement, getProfile, isReviewer, requireUser, type Db } from "@/lib/data/context";
+import { getEnforcement, getProfile, getToday, isReviewer, requireUser, type Db } from "@/lib/data/context";
 import { conditionEffect, needsClearance } from "@/lib/safety/concerning";
 
 const TABS = [
+  { id: "progress", label: "Progress" },
   { id: "history", label: "History" },
   { id: "conditions", label: "Conditions" },
   { id: "prescriptions", label: "Prescriptions" },
@@ -38,7 +40,7 @@ const SESSION_STATUS: Record<string, string> = { active: "in progress", stopped:
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string; page?: string }> }) {
   const params = await searchParams;
-  const tab: Tab = TABS.some((candidate) => candidate.id === params.tab) ? (params.tab as Tab) : "history";
+  const tab: Tab = TABS.some((candidate) => candidate.id === params.tab) ? (params.tab as Tab) : "progress";
   const page = Math.max(0, Number.parseInt(params.page ?? "0", 10) || 0);
   const { supabase, userId } = await requireUser();
   const reviewer = await isReviewer(supabase);
@@ -46,7 +48,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   return (
     <AppShell reviewer={reviewer}>
       <PageTitle title="Profile" />
-      <nav aria-label="Profile sections" className="mb-5 grid grid-cols-3 gap-1 rounded-xl bg-white p-1 ring-1 ring-line">
+      <nav aria-label="Profile sections" className="mb-5 grid grid-cols-2 gap-1 rounded-xl sm:grid-cols-4 bg-white p-1 ring-1 ring-line">
         {TABS.map((item) => (
           <Link
             key={item.id}
@@ -59,6 +61,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         ))}
       </nav>
       <h2 className="sr-only">{TABS.find((item) => item.id === tab)!.label}</h2>
+      {tab === "progress" && <ProgressView supabase={supabase} userId={userId} />}
       {tab === "history" && <HistoryTab supabase={supabase} page={page} />}
       {tab === "conditions" && <ConditionsTab supabase={supabase} userId={userId} />}
       {tab === "prescriptions" && <PrescriptionsTab supabase={supabase} userId={userId} />}
@@ -94,7 +97,6 @@ async function HistoryTab({ supabase, page }: { supabase: Db; page: number }) {
 
   return (
     <div className="space-y-3">
-      <Link href="/progress" className="inline-block text-sm font-medium text-brand underline">See your progress and get a summary for your clinician</Link>
       {rows.map((checkin) => {
         const session = sessions?.find((candidate) => candidate.checkin_id === checkin.id);
         const sessionLogs = session ? (logs ?? []).filter((log) => log.session_id === session.id) : [];
@@ -228,11 +230,12 @@ async function ConditionsTab({ supabase, userId }: { supabase: Db; userId: strin
 // Prescribed exercises from the confirmed plan (KAN-48) and the user's own medication list (KAN-47).
 async function PrescriptionsTab({ supabase, userId }: { supabase: Db; userId: string }) {
   const week = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const [enforcement, { data: logs }, { data: medications }, { data: profile }] = await Promise.all([
+  const [enforcement, { data: logs }, { data: medications }, { data: profile }, today] = await Promise.all([
     getEnforcement(supabase, userId),
     supabase.from("exercise_logs").select("item_key").eq("user_id", userId).eq("status", "done").like("item_key", "rx:%").gte("logged_at", week),
     supabase.from("medications").select("id, name, dose, frequency, started_on, note").eq("user_id", userId).order("created_at"),
     supabase.from("profiles").select("include_medications_in_summary").eq("id", userId).maybeSingle(),
+    getToday(supabase, userId),
   ]);
   const done = (key: string) => (logs ?? []).filter((log) => log.item_key === key).length;
 
@@ -249,6 +252,9 @@ async function PrescriptionsTab({ supabase, userId }: { supabase: Db; userId: st
             <Card key={rx.key} data-testid="prescribed">
               <h4 className="font-semibold">{rx.name}</h4>
               {rx.dose && <p className="text-sm">{rx.dose}</p>}
+              {rx.perDay !== null && (
+                <p className="text-sm font-medium">Today: {today.prescribedDone[rx.key] ?? 0} of {rx.perDay} time{rx.perDay === 1 ? "" : "s"}</p>
+              )}
               <p className="text-sm">
                 {rx.perWeek !== null ? `${done(rx.key)} of ${rx.perWeek} times in the past 7 days` : `Done ${done(rx.key)} times in the past 7 days`}
               </p>

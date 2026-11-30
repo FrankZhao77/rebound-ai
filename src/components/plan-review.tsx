@@ -27,7 +27,7 @@ export function PlanReview({ planId, initialItems }: { planId: string; initialIt
   const addItem = () =>
     setItems((current) => [
       ...current,
-      { id: crypto.randomUUID(), kind: "restriction", text: "", source_quote: "", unclear: false, blocked_tags: [], per_week: null, pain_limit: null, dose: null, date: null },
+      { id: crypto.randomUUID(), kind: "restriction", text: "", source_quote: "", unclear: false, blocked_tags: [], per_week: null, per_day: null, pain_limit: null, dose: null, date: null },
     ]);
 
   return (
@@ -84,10 +84,16 @@ export function PlanReview({ planId, initialItems }: { planId: string; initialIt
           )}
 
           {(item.kind === "prescribed_exercise" || item.kind === "frequency") && (
-            <label className="flex items-center gap-2 text-sm">
-              Times per week
-              <input type="number" min={1} max={21} value={item.per_week ?? ""} onChange={(event) => patch(item.id, { per_week: numberOrNull(event.target.value) })} className={`${inputClass} max-w-20`} />
-            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex items-center gap-2 text-sm">
+                Times per day
+                <input type="number" min={1} max={10} value={item.per_day ?? ""} onChange={(event) => patch(item.id, { per_day: numberOrNull(event.target.value) })} className={`${inputClass} max-w-20`} />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                Times per week
+                <input type="number" min={1} max={70} value={item.per_week ?? ""} onChange={(event) => patch(item.id, { per_week: numberOrNull(event.target.value) })} className={`${inputClass} max-w-20`} />
+              </label>
+            </div>
           )}
 
           {item.kind === "prescribed_exercise" && (
