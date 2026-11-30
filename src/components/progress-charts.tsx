@@ -3,39 +3,6 @@ import type { WeekSummary } from "@/lib/progress";
 const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const label = (start: string) => monthDay.format(new Date(`${start}T00:00:00Z`));
 
-// Days active per week against the weekly plan. Short sessions count the same as long ones.
-export function ConsistencyChart({ weeks, target }: { weeks: WeekSummary[]; target: number }) {
-  const width = 320;
-  const height = 150;
-  const top = 12;
-  const bottom = 24;
-  const maxValue = Math.max(7, target);
-  const barWidth = width / weeks.length;
-  const y = (value: number) => top + (height - top - bottom) * (1 - value / maxValue);
-  const targetY = y(target);
-
-  return (
-    <figure>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Days active per week for the last ${weeks.length} weeks, against a plan of ${target} days`} className="w-full">
-        <line x1={0} x2={width} y1={targetY} y2={targetY} stroke="var(--color-caution)" strokeDasharray="4 3" />
-        <text x={width - 2} y={targetY - 4} textAnchor="end" fontSize="10" fill="var(--color-caution)">Plan: {target} days</text>
-        {weeks.map((week, index) => {
-          const x = index * barWidth + barWidth * 0.2;
-          const barTop = y(week.activeDays);
-          return (
-            <g key={week.start}>
-              <rect x={x} y={barTop} width={barWidth * 0.6} height={Math.max(height - bottom - barTop, 0)} rx={3} fill="var(--color-brand)" />
-              {week.activeDays > 0 && <text x={x + barWidth * 0.3} y={barTop - 3} textAnchor="middle" fontSize="10" fill="var(--color-ink)">{week.activeDays}</text>}
-              {index % 2 === weeks.length % 2 && <text x={x + barWidth * 0.3} y={height - 8} textAnchor="middle" fontSize="9" fill="var(--color-muted)">{label(week.start)}</text>}
-            </g>
-          );
-        })}
-      </svg>
-      <figcaption className="text-xs text-muted">Days with a completed session, by week starting Monday.</figcaption>
-    </figure>
-  );
-}
-
 // Average logged pain per week. Weeks with no pain scores leave a gap rather than a zero.
 export function PainChart({ weeks }: { weeks: WeekSummary[] }) {
   const width = 320;

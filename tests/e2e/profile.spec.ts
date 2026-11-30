@@ -177,6 +177,13 @@ test("session: the finish button ends the session and opens the Progress tab", a
   await expect(page.getByRole("link", { name: "Progress" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Consistency" })).toBeVisible();
   await expect(page.getByText(/1 of your \d planned days so far/)).toBeVisible();
+
+  // The calendar fills today's box, labeled for screen readers, with Sunday first.
+  const calendar = page.getByTestId("attendance-calendar");
+  await expect(calendar.getByRole("columnheader").nth(1)).toHaveText("Sun");
+  await expect(calendar.locator('[data-active="true"]')).toHaveCount(1);
+  await expect(calendar.getByRole("img", { name: /, today: session done$/ })).toBeVisible();
+  await page.getByTestId("attendance-calendar").screenshot({ path: `${SHOTS}/s3-calendar.png` });
   await fitsPhone(page);
   await accessible(page, "progress tab");
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { deleteWeight } from "@/app/actions/tracking";
-import { ConsistencyChart, PainChart } from "@/components/progress-charts";
+import { AttendanceCalendar } from "@/components/attendance-calendar";
+import { PainChart } from "@/components/progress-charts";
 import { WeightForm } from "@/components/tracking-forms";
 import { buttonClass, Card } from "@/components/ui";
 import { getProfile, type Db } from "@/lib/data/context";
@@ -11,7 +12,6 @@ const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "nume
 // The profile's Progress tab (KAN-26). It describes what the user logged and never interprets it.
 export async function ProgressView({ supabase, userId }: { supabase: Db; userId: string }) {
   const [progress, profile] = await Promise.all([loadProgress(supabase, userId), getProfile(supabase, userId)]);
-  const thisWeek = progress.weeks.at(-1)!;
   const latestWeight = progress.weights[0];
 
   return (
@@ -20,14 +20,14 @@ export async function ProgressView({ supabase, userId }: { supabase: Db; userId:
       <Card>
         <h3 className="font-semibold">This week</h3>
         <p className="mt-1 text-sm">
-          {thisWeek.activeDays} of your {progress.daysPerWeek} planned days so far, and {progress.completedSessions} completed session{progress.completedSessions === 1 ? "" : "s"} in {PROGRESS_WEEKS} weeks.
+          {progress.daysThisWeek} of your {progress.daysPerWeek} planned days so far, and {progress.completedSessions} completed session{progress.completedSessions === 1 ? "" : "s"} in {PROGRESS_WEEKS} weeks.
         </p>
         {progress.goals && <p className="mt-2 text-sm text-muted">Your goal: {progress.goals}</p>}
       </Card>
 
       <Card>
         <h3 className="mb-2 font-semibold">Consistency</h3>
-        <ConsistencyChart weeks={progress.weeks} target={progress.daysPerWeek} />
+        <AttendanceCalendar weeks={progress.calendar} />
       </Card>
 
       <Card>
