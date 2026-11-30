@@ -201,3 +201,13 @@ describe("Sprint 2 access rules", () => {
     await admin.storage.from("plan-uploads").remove([`${aliceId}/test.pdf`]);
   });
 });
+
+describe("push subscriptions", () => {
+  it("lets a user save the same device again, but never another user's", async () => {
+    const row = { user_id: aliceId, endpoint: `https://push.example.test/${randomUUID()}`, p256dh: "key", auth: "auth" };
+    expect((await alice.from("push_subscriptions").upsert(row, { onConflict: "endpoint" })).error).toBeNull();
+    expect((await alice.from("push_subscriptions").upsert({ ...row, p256dh: "new" }, { onConflict: "endpoint" })).error).toBeNull();
+    expect((await bob.from("push_subscriptions").upsert({ ...row, user_id: bobId }, { onConflict: "endpoint" })).error).not.toBeNull();
+    await admin.from("push_subscriptions").delete().eq("endpoint", row.endpoint);
+  });
+});

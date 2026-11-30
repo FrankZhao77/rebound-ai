@@ -77,10 +77,20 @@ export function RemindersForm({ values, vapidKey, pushDevices }: { values: Remin
     }
     const permission = await Notification.requestPermission();
     if (permission !== "granted") return setPushStatus("Notifications are blocked. You can allow them in your browser settings.");
-    const registration = await navigator.serviceWorker.register("/sw.js");
-    const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64ToBytes(vapidKey) });
-    const result = await savePushSubscription(subscription.toJSON());
-    setPushStatus(result.ok ? "This device will get reminders." : "We couldn't turn on notifications. Please try again.");
+    try {
+      await navigator.serviceWorker.register("/sw.js");
+      // A fresh worker is still installing, and subscribing before it's active fails.
+      const registration = await navigator.serviceWorker.ready;
+      const subscription =
+        (await registration.pushManager.getSubscription()) ??
+        (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64ToBytes(vapidKey) }));
+      const result = await savePushSubscription(subscription.toJSON());
+      setPushStatus(result.ok ? "This device will get reminders." : "We couldn't turn on notifications. Please try again.");
+    } catch (error) {
+      // The browser's own reason helps tell a blocked push service from a bad key.
+      const reason = error instanceof Error ? `${error.name}: ${error.message}` : "unknown error";
+      setPushStatus(`We couldn't turn on notifications on this device (${reason}). Please try again.`);
+    }
   }
 
   return (
