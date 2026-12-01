@@ -23,20 +23,25 @@ export type CandidateRules = {
   rehab: boolean;
   maxLevel: number;
   gentleOnly: boolean;
+  // Exercises the user chose to hide (KAN-51). Hiding only ever removes options.
+  hidden?: ReadonlySet<string>;
 };
+
+// Why an exercise can't be used today, in a few words, or null if it can.
+export function ineligibleReason(exercise: LibraryExercise, rules: CandidateRules): string | null {
+  if (rules.blockAllAdditions) return "your clinician's plan doesn't allow additions";
+  if (violatesRestrictions(exercise, rules.blockedTags)) return "your restrictions rule it out";
+  if (!exercise.equipment.every((item) => rules.equipment.includes(item))) return "it needs equipment you don't have";
+  if (rules.rehab && (!exercise.low_intensity || exercise.category === "strength")) return "rehab sessions only add gentle exercises";
+  if (exercise.level > rules.maxLevel) return "it's above today's level";
+  if (rules.gentleOnly && !exercise.low_intensity) return "today is a gentle day";
+  return null;
+}
 
 // Everything the AI is allowed to choose from. Rehab users only get gentle additions, so the
 // app can't raise load beyond what their clinician prescribed.
 export function eligibleExercises(library: readonly LibraryExercise[], rules: CandidateRules): LibraryExercise[] {
-  if (rules.blockAllAdditions) return [];
-  return library.filter(
-    (exercise) =>
-      !violatesRestrictions(exercise, rules.blockedTags) &&
-      exercise.equipment.every((item) => rules.equipment.includes(item)) &&
-      exercise.level <= rules.maxLevel &&
-      (!rules.gentleOnly || exercise.low_intensity) &&
-      (!rules.rehab || (exercise.low_intensity && exercise.category !== "strength")),
-  );
+  return library.filter((exercise) => ineligibleReason(exercise, rules) === null && !rules.hidden?.has(exercise.id));
 }
 
 function coversFocus(exercise: LibraryExercise, focus: FocusArea): boolean {

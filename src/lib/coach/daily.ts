@@ -11,11 +11,36 @@ export function localDate(when: Date, timeZone: string): string {
   }
 }
 
-// Rehab follows the plan's busiest daily exercise. Everyone else aims for one session a day.
-export function dailyTarget(enforcement: Enforcement, rehab: boolean): number {
-  if (!rehab) return 1;
+export const MAX_CHOSEN_SESSIONS = 3;
+
+// The clinician's daily count: the plan's busiest daily exercise, or 1.
+export function clinicianDailyTarget(enforcement: Enforcement): number {
   const perDay = enforcement.prescribed.map((rx) => rx.perDay ?? 1);
   return perDay.length > 0 ? Math.max(...perDay) : 1;
+}
+
+// The choices a user may pick from (KAN-50). Rehab users can go lower than their clinician's
+// count but never higher. Everyone else can choose up to 3 a day.
+export function dailyChoices(enforcement: Enforcement, rehab: boolean): number[] {
+  const max = rehab ? clinicianDailyTarget(enforcement) : MAX_CHOSEN_SESSIONS;
+  return Array.from({ length: max }, (_, index) => index + 1);
+}
+
+// Today's target. A chosen number only ever lowers the allowed maximum.
+export function dailyTarget(enforcement: Enforcement, rehab: boolean, chosen: number | null = null): number {
+  const max = rehab ? clinicianDailyTarget(enforcement) : MAX_CHOSEN_SESSIONS;
+  const fallback = rehab ? max : 1;
+  return Math.min(chosen ?? fallback, max);
+}
+
+export function belowPrescription(enforcement: Enforcement, rehab: boolean, chosen: number | null): boolean {
+  return rehab && chosen !== null && chosen < clinicianDailyTarget(enforcement);
+}
+
+export function isRestDay(exerciseDays: readonly number[] | null, now: Date, timeZone: string): boolean {
+  if (!exerciseDays || exerciseDays.length === 0) return false;
+  const day = new Date(`${localDate(now, timeZone)}T12:00:00Z`).getUTCDay();
+  return !exerciseDays.includes(day);
 }
 
 export type DaySession = { id: string; created_at: string; status: string };
@@ -38,7 +63,10 @@ export function countToday(sessions: readonly DaySession[], logs: readonly DayLo
   return { done: counted.length, prescribedDone };
 }
 
-export function counterText(done: number, target: number): { headline: string; detail: string } {
+export function counterText(done: number, target: number, restDay = false): { headline: string; detail: string } {
+  if (restDay && done === 0) {
+    return { headline: "Rest day", detail: "Today isn't one of your exercise days. You can still check in if you'd like." };
+  }
   if (done >= target) {
     return {
       headline: target === 1 ? "You've done today's session." : `You've done all ${target} of today's sessions.`,

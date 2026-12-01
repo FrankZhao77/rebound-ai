@@ -16,7 +16,7 @@ export default async function TodayPage() {
   ]);
   if (!profile?.notice_accepted_at || (profile.tracks ?? []).length === 0) redirect("/");
   const rehab = context.tracks.includes("rehab");
-  const counter = counterText(context.today.done, context.today.target);
+  const counter = counterText(context.today.done, context.today.target, context.today.restDay);
 
   return (
     <AppShell reviewer={reviewer}>
@@ -26,6 +26,9 @@ export default async function TodayPage() {
           <div className="rounded-xl border border-brand/20 bg-brand-soft px-4 py-3" data-testid="session-counter" role="status">
             <p className="font-semibold text-brand-dark">{counter.headline}</p>
             <p className="text-sm text-brand-dark">{counter.detail}</p>
+            {context.today.belowPrescription && (
+              <p className="mt-1 text-xs text-brand-dark">You chose fewer daily sessions than your clinician prescribed. Let them know. <Link href="/settings" className="underline">Change it</Link></p>
+            )}
             {context.today.target > 1 && (
               <div className="mt-2 flex gap-1.5" aria-hidden>
                 {Array.from({ length: context.today.target }, (_, index) => (

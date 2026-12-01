@@ -6,20 +6,26 @@ import { AppShell } from "@/components/app-shell";
 import { NoticeText } from "@/components/notice-text";
 import { SubmitButton } from "@/components/submit-button";
 import { Alert, Card, PageTitle } from "@/components/ui";
-import { getProfile, getReviewerNames, isReviewer, requireUser } from "@/lib/data/context";
+import { getEnforcement, getProfile, getReviewerNames, isReviewer, requireUser } from "@/lib/data/context";
+import { clinicianDailyTarget, dailyChoices, dailyTarget } from "@/lib/coach/daily";
+import { ScheduleForm } from "@/components/schedule-form";
 
 export default async function SettingsPage() {
   const { supabase, userId } = await requireUser();
-  const [reviewers, reviewer, profile, { data: reminders }, { count: pushDevices }, { data: intake }] = await Promise.all([
+  const [reviewers, reviewer, profile, { data: reminders }, { count: pushDevices }, { data: intake }, enforcement] = await Promise.all([
     getReviewerNames(supabase),
     isReviewer(supabase),
     getProfile(supabase, userId),
     supabase.from("reminder_prefs").select("enabled, days, time_of_day, timezone, push, email").eq("user_id", userId).maybeSingle(),
     supabase.from("push_subscriptions").select("id", { count: "exact", head: true }).eq("user_id", userId),
-    supabase.from("intakes").select("eating_disorder").eq("user_id", userId).maybeSingle(),
+    supabase.from("intakes").select("eating_disorder, days_per_week, minutes_per_session").eq("user_id", userId).maybeSingle(),
+    getEnforcement(supabase, userId),
   ]);
   const weightTrack = profile.tracks.includes("weight");
   const eatingDisorder = intake?.eating_disorder === true;
+  const rehab = profile.tracks.includes("rehab");
+  // Without saved days, suggest the first days of the week to match the planned number.
+  const days = profile.exerciseDays ?? [1, 2, 3, 4, 5, 6, 0].slice(0, intake?.days_per_week ?? 3);
 
   return (
     <AppShell reviewer={reviewer}>
@@ -31,9 +37,23 @@ export default async function SettingsPage() {
             <li><Link href="/intake" className="block py-3 font-medium">Edit your details</Link></li>
             <li><Link href="/plan" className="block py-3 font-medium">Clinician instructions</Link></li>
             <li><Link href="/profile?tab=progress" className="block py-3 font-medium">Your progress</Link></li>
+            <li><Link href="/exercises" className="block py-3 font-medium">Favorite and hidden exercises</Link></li>
             {weightTrack && profile.caloriesEnabled && !eatingDisorder && <li><Link href="/food" className="block py-3 font-medium">Food log</Link></li>}
           </ul>
         </Card>
+
+        {intake && (
+          <Card>
+            <h2 className="mb-3 font-semibold">Your schedule</h2>
+            <ScheduleForm
+              choices={dailyChoices(enforcement, rehab)}
+              perDay={dailyTarget(enforcement, rehab, profile.sessionsPerDay)}
+              days={days}
+              minutes={intake.minutes_per_session}
+              clinicianTarget={rehab ? clinicianDailyTarget(enforcement) : null}
+            />
+          </Card>
+        )}
 
         <Card>
           <h2 className="mb-3 font-semibold">Reminders</h2>

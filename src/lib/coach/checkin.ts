@@ -2,7 +2,7 @@ import type { Enforcement } from "@/lib/plan/enforcement";
 import { extractPainScore, isOverPainLimit } from "@/lib/safety/pain";
 import { screenScope } from "@/lib/safety/scope";
 import { screenUrgent } from "@/lib/safety/urgent";
-import { enforceSelection, eligibleExercises, extractMinutes, sessionReason, toSessionItem } from "./session";
+import { enforceSelection, eligibleExercises, extractMinutes, ineligibleReason, sessionReason, toSessionItem, type CandidateRules } from "./session";
 import type { AiSelection, CheckinOutcome, FocusArea, LibraryExercise, SessionItem } from "./types";
 
 // Rehab sessions center on the clinician's plan, so app additions stay short.
@@ -42,11 +42,15 @@ export type CheckinInput = {
   doneToday?: Readonly<Record<string, number>>;
   level: number;
   extraUrgentPhrases: readonly string[];
+  // The user's favorite and hidden exercises (KAN-51). Optional for older callers.
+  favorites?: ReadonlySet<string>;
+  hidden?: ReadonlySet<string>;
 };
 
 export type SelectExercises = (args: {
   text: string;
   candidates: readonly LibraryExercise[];
+  favorites?: ReadonlySet<string>;
   maxMinutes: number;
 }) => Promise<AiSelection>;
 
@@ -117,14 +121,17 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
   }
 
   const today = todaysRules(quick, input.level);
-  const candidates = eligibleExercises(library, {
+  const rules = {
     blockedTags: enforcement.blockedTags,
     blockAllAdditions: enforcement.blockAllAdditions,
     equipment: intake.equipment,
     rehab,
     maxLevel: today.maxLevel,
     gentleOnly: today.gentleOnly,
-  });
+  };
+  const hidden = input.hidden ?? new Set<string>();
+  const favorites = input.favorites ?? new Set<string>();
+  const candidates = eligibleExercises(library, { ...rules, hidden });
 
   if (library.length === 0 && prescribedItems.length === 0) return { kind: "library_empty" };
 
@@ -146,7 +153,10 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
         reason: sessionReason({ ...reasonBase, focus: "full body", routineName: null }),
       };
     }
-    return metNames.length > 0 ? { kind: "plan_met", metNames } : { kind: "no_compliant_session" };
+    if (metNames.length > 0) return { kind: "plan_met", metNames };
+    // Say so when the user's own hidden list is what leaves nothing, rather than ignoring it.
+    if (hidden.size > 0 && eligibleExercises(library, rules).length > 0) return { kind: "all_hidden" };
+    return { kind: "no_compliant_session" };
   }
 
   let selection: AiSelection;
@@ -154,7 +164,7 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
     selection = { minutes_available: null, pain_score: null, focus_area: "full body", urgent_concern: false, out_of_scope: false, exercise_ids: [...mode.exerciseIds] };
   } else {
     try {
-      selection = await selectExercises({ text: describeCheckin(text, quick), candidates, maxMinutes: additionLimit });
+      selection = await selectExercises({ text: describeCheckin(text, quick), candidates, maxMinutes: additionLimit, favorites });
     } catch (error) {
       return { kind: "ai_failed", reason: error instanceof Error && "reason" in error ? String(error.reason) : "unavailable" };
     }
@@ -177,6 +187,18 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
   const { exercises, removedIds } = mode.kind === "routine"
     ? enforceSelection(mode.exerciseIds, candidates.filter((exercise) => mode.exerciseIds.includes(exercise.id)), maxMinutes, focus)
     : enforceSelection(selection.exercise_ids, candidates, maxMinutes, focus);
+
+  // Favorites that passed every rule fill any time left over, so they come up more often.
+  if (mode.kind === "coach") {
+    let spare = maxMinutes - exercises.reduce((sum, exercise) => sum + exercise.minutes, 0);
+    for (const exercise of candidates) {
+      if (favorites.has(exercise.id) && !exercises.includes(exercise) && exercise.minutes <= spare) {
+        exercises.push(exercise);
+        spare -= exercise.minutes;
+      }
+    }
+  }
+  const favoritesNote = leftOutFavorites(library, favorites, exercises, rules, hidden);
   const items: SessionItem[] = [...prescribedItems, ...exercises.map((exercise) => toSessionItem(exercise, rehab))];
 
   if (items.length === 0) {
@@ -193,8 +215,25 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
     removedIds: mode.kind === "routine" ? [] : removedIds,
     metNames,
     level: today.maxLevel,
-    reason: sessionReason({ ...reasonBase, minutes: Math.min(available, maxMinutes), focus, routineName: mode.kind === "routine" ? mode.name : null }),
+    reason: [sessionReason({ ...reasonBase, minutes: Math.min(available, maxMinutes), focus, routineName: mode.kind === "routine" ? mode.name : null }), favoritesNote]
+      .filter(Boolean)
+      .join(" "),
   };
+}
+
+// One short sentence on favorites that didn't make it into today's session, and why.
+function leftOutFavorites(
+  library: readonly LibraryExercise[],
+  favorites: ReadonlySet<string>,
+  chosen: readonly LibraryExercise[],
+  rules: CandidateRules,
+  hidden: ReadonlySet<string>,
+): string | null {
+  const missing = library.filter((exercise) => favorites.has(exercise.id) && !hidden.has(exercise.id) && !chosen.includes(exercise));
+  if (missing.length === 0) return null;
+  const notes = missing.slice(0, 2).map((exercise) => `${exercise.name} (${ineligibleReason(exercise, rules) ?? "didn't fit today's time"})`);
+  const more = missing.length > 2 ? `, and ${missing.length - 2} more` : "";
+  return `Favorites left out: ${notes.join(", ")}${more}.`;
 }
 
 // The text the AI reads: the user's words plus their quick inputs.

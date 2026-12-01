@@ -78,9 +78,9 @@ Read the check-in and return:
 - focus_area: the body area they most want to work on, or "full body" if none stands out.
 - urgent_concern: true for symptoms that may need urgent medical care.
 - out_of_scope: true if they ask for a diagnosis, scan interpretation, medication advice or a promise of recovery.
-- exercise_ids: ids from the list below only, in the order to do them. Total minutes must not exceed the limit given. Favor the focus area. If the user feels tight or stiff, favor the mobility category. If they're tired or sore, favor gentle choices. Use the time they have without going over it.`;
+- exercise_ids: ids from the list below only, in the order to do them. Total minutes must not exceed the limit given. Favor the focus area. If the user feels tight or stiff, favor the mobility category. If they're tired or sore, favor gentle choices. Include exercises marked favorite when they suit the check-in. Use the time they have without going over it.`;
 
-export function selectionInput(text: string, candidates: readonly LibraryExercise[], maxMinutes: number): string {
+export function selectionInput(text: string, candidates: readonly LibraryExercise[], maxMinutes: number, favorites: ReadonlySet<string> = new Set()): string {
   return JSON.stringify({
     checkin_text: text,
     max_total_minutes: maxMinutes,
@@ -91,6 +91,7 @@ export function selectionInput(text: string, candidates: readonly LibraryExercis
       body_areas: exercise.body_areas,
       minutes: exercise.minutes,
       gentle: exercise.low_intensity,
+      favorite: favorites.has(exercise.id),
     })),
   });
 }

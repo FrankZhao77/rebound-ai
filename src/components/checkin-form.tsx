@@ -62,11 +62,12 @@ function Chips<T extends string | number>({ label, options, value, onChange, hig
   );
 }
 
-const BLOCKED: Record<"needs_intake" | "needs_clearance" | "needs_plan" | "library_empty", { title: string; body: string; href?: string; link?: string }> = {
+const BLOCKED: Record<"needs_intake" | "needs_clearance" | "needs_plan" | "library_empty" | "all_hidden", { title: string; body: string; href?: string; link?: string }> = {
   needs_intake: { title: "Tell us about yourself first", body: "We need a few details before your first session.", href: "/intake", link: "Complete your details" },
   needs_clearance: { title: "Get clinician clearance first", body: "Your answers suggest you should talk with a clinician before you exercise with this app. No session was generated.", href: "/intake", link: "Update your clearance" },
   needs_plan: { title: "Add your clinician's instructions", body: "Rehab sessions follow your clinician's plan. No session was generated.", href: "/plan", link: "Add instructions" },
   library_empty: { title: "No exercises are approved yet", body: "A reviewer needs to approve exercises before sessions can be generated. No session was generated." },
+  all_hidden: { title: "Your hidden exercises leave nothing that fits", body: "Every exercise that fits today is one you chose to hide, so no session was generated. Unhide a few to get a session.", href: "/exercises", link: "Manage your exercises" },
 };
 
 function Result({ result }: { result: NonNullable<CheckinResult> }) {

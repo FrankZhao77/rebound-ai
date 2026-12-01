@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { countToday, dailyTarget, DEFAULT_TIME_ZONE } from "@/lib/coach/daily";
+import { belowPrescription, countToday, dailyTarget, DEFAULT_TIME_ZONE, isRestDay } from "@/lib/coach/daily";
 import type { LibraryExercise } from "@/lib/coach/types";
 import { logError } from "@/lib/log";
 import { buildEnforcement, noPlanEnforcement, type Enforcement } from "@/lib/plan/enforcement";
@@ -24,13 +24,25 @@ export async function requireUser() {
 export async function getProfile(supabase: Db, userId: string) {
   const { data } = await supabase
     .from("profiles")
-    .select("tracks, notice_accepted_at, calories_enabled")
+    .select("tracks, notice_accepted_at, calories_enabled, sessions_per_day, exercise_days")
     .eq("id", userId)
     .maybeSingle();
   return {
     tracks: (data?.tracks ?? []) as string[],
     noticeAcceptedAt: (data?.notice_accepted_at ?? null) as string | null,
     caloriesEnabled: data?.calories_enabled === true,
+    sessionsPerDay: (data?.sessions_per_day ?? null) as number | null,
+    exerciseDays: (data?.exercise_days ?? null) as number[] | null,
+  };
+}
+
+// Favorite and hidden exercises (KAN-51).
+export async function getExercisePrefs(supabase: Db, userId: string) {
+  const { data } = await supabase.from("exercise_prefs").select("exercise_id, pref").eq("user_id", userId);
+  const rows = data ?? [];
+  return {
+    favorites: new Set(rows.filter((row) => row.pref === "favorite").map((row) => row.exercise_id as string)),
+    hidden: new Set(rows.filter((row) => row.pref === "hidden").map((row) => row.exercise_id as string)),
   };
 }
 
@@ -142,14 +154,14 @@ export async function getToday(supabase: Db, userId: string) {
   const { data: logs } = ids.length
     ? await supabase.from("exercise_logs").select("session_id, item_key, status").in("session_id", ids)
     : { data: [] };
-  return countToday(sessions ?? [], logs ?? [], timeZone, new Date());
+  return { ...countToday(sessions ?? [], logs ?? [], timeZone, new Date()), timeZone };
 }
 
 // Everything the check-in rules need about this user, read through their own access rules.
 export async function loadCoachContext(supabase: Db, userId: string) {
   const week = new Date(Date.now() - WEEK_MS).toISOString();
   const settings = await getSafetySettings(supabase);
-  const [profile, enforcement, intakeResult, libraryResult, logsResult, otherConditions] = await Promise.all([
+  const [profile, enforcement, intakeResult, libraryResult, logsResult, otherConditions, prefs] = await Promise.all([
     getProfile(supabase, userId),
     getEnforcement(supabase, userId, settings.defaultPainLimit),
     supabase.from("intakes").select("*").eq("user_id", userId).maybeSingle(),
@@ -157,6 +169,7 @@ export async function loadCoachContext(supabase: Db, userId: string) {
     supabase.from("exercises").select("*").eq("status", "approved"),
     supabase.from("exercise_logs").select("item_key").eq("user_id", userId).eq("status", "done").like("item_key", "rx:%").gte("logged_at", week),
     otherConditionTexts(supabase, userId),
+    getExercisePrefs(supabase, userId),
   ]);
 
   const doneThisWeek: Record<string, number> = {};
@@ -180,7 +193,14 @@ export async function loadCoachContext(supabase: Db, userId: string) {
     library: (libraryResult.data ?? []) as LibraryExercise[],
     doneThisWeek,
     doneToday: today.prescribedDone,
-    today: { done: today.done, target: dailyTarget(enforcement, rehab) },
+    today: {
+      done: today.done,
+      target: dailyTarget(enforcement, rehab, profile.sessionsPerDay),
+      restDay: isRestDay(profile.exerciseDays, new Date(), today.timeZone),
+      belowPrescription: belowPrescription(enforcement, rehab, profile.sessionsPerDay),
+    },
+    favorites: prefs.favorites,
+    hidden: prefs.hidden,
     level: pacing.level,
     pacing,
     planExpired: expired,

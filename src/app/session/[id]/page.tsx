@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { finishSession } from "@/app/actions/session";
 import { AppShell } from "@/components/app-shell";
 import { LogForm, SwapForm, type LoggedEntry } from "@/components/log-form";
+import { ExercisePrefButtons } from "@/components/exercise-pref-buttons";
 import { SubmitButton } from "@/components/submit-button";
 import { Alert, Card, PageTitle } from "@/components/ui";
 import { todaysRules, NO_QUICK_INPUTS } from "@/lib/coach/checkin";
@@ -36,6 +37,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
     blockAllAdditions: context.enforcement.blockAllAdditions,
     equipment: context.intake?.equipment ?? [],
     rehab: context.tracks.includes("rehab"),
+    hidden: context.hidden,
     ...todaysRules(NO_QUICK_INPUTS, session.level ?? context.level),
   });
   const inSession = items.flatMap((item) => (item.source === "library" ? [item.exerciseId] : []));
@@ -98,6 +100,14 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
                   sessionId={session.id}
                   itemKey={item.key}
                   options={swapOptions(item, context.library, eligible, inSession).map((option) => ({ id: option.id, name: option.name, dose: option.dose }))}
+                />
+              )}
+              {item.source === "library" && (
+                <ExercisePrefButtons
+                  exerciseId={item.exerciseId}
+                  name={item.name}
+                  pref={context.favorites.has(item.exerciseId) ? "favorite" : context.hidden.has(item.exerciseId) ? "hidden" : null}
+                  sessionId={session.id}
                 />
               )}
               {stopped && logged && <p className="mt-2 text-sm text-muted">Logged as {logged.status}</p>}

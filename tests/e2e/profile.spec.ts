@@ -230,3 +230,57 @@ test("today: counts sessions against a plan of 3 times daily (KAN-49)", async ({
   await page.goto("/profile?tab=prescriptions");
   await expect(page.getByTestId("prescribed").first()).toContainText("Today: 1 of 3 times");
 });
+
+test("control: schedule, favorites and hidden exercises (KAN-50, KAN-51)", async ({ page }) => {
+  await signUp(page, /Prehab/);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForURL("**/today");
+  await expect(page.getByTestId("session-counter")).toContainText(/Today's session|Rest day/);
+
+  // Two sessions a day, every day.
+  await page.goto("/settings");
+  await page.getByLabel("Sessions per day").selectOption("2");
+  for (const day of ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]) await page.getByLabel(day, { exact: true }).first().check();
+  await page.getByRole("button", { name: "Save schedule" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await accessible(page, "settings with schedule");
+  await page.goto("/today");
+  await expect(page.getByTestId("session-counter")).toContainText("Session 1 of 2 today");
+
+  // Hide everything except two, and favorite one.
+  await page.goto("/exercises");
+  await fitsPhone(page);
+  await accessible(page, "exercises page");
+  const entries = page.getByTestId("exercise-entry");
+  await expect(entries.first()).toBeVisible();
+  await entries.filter({ hasText: "Seated trunk rotation" }).first().getByRole("button", { name: /^Favorite/ }).click();
+  await expect(entries.filter({ hasText: "Seated trunk rotation" }).first().getByText("A favorite.")).toBeVisible();
+  // The tests copy the library, so an exercise can be listed twice. Hide every copy.
+  const hideButtons = page.getByRole("button", { name: /^Hide Cat-cow/ });
+  while ((await hideButtons.count()) > 0) {
+    const before = await hideButtons.count();
+    await hideButtons.first().click();
+    await expect(hideButtons).toHaveCount(before - 1);
+  }
+  await expect(page.getByRole("heading", { name: /^Hidden/ })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/s3-exercises.png`, fullPage: true });
+
+  // The favorite shows up and the hidden one doesn't.
+  await page.goto("/today");
+  await page.getByLabel("Anything else?").fill("20 minutes, no pain, stiff back");
+  await page.getByRole("button", { name: "Get today's session" }).click();
+  await page.waitForURL("**/session/**", { timeout: 60_000 });
+  await expect(page.getByRole("heading", { name: "Cat-cow" })).toHaveCount(0);
+  const prefs = page.getByTestId("exercise-prefs");
+  await expect(prefs.first()).toBeVisible();
+
+  // Unhide from the list.
+  await page.goto("/exercises");
+  const unhideButtons = page.getByRole("button", { name: /^Unhide Cat-cow/ });
+  while ((await unhideButtons.count()) > 0) {
+    const before = await unhideButtons.count();
+    await unhideButtons.first().click();
+    await expect(unhideButtons).toHaveCount(before - 1);
+  }
+  await expect(page.getByRole("heading", { name: /^Hidden/ })).toHaveCount(0);
+});

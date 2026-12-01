@@ -243,3 +243,17 @@ describe("profile: conditions and medications (KAN-46, KAN-47)", () => {
     expect(profile?.calories_enabled).toBe(false);
   });
 });
+
+describe("user control (KAN-50, KAN-51)", () => {
+  it("keeps favorite and hidden exercises private", async () => {
+    expect((await alice.from("exercise_prefs").insert({ user_id: aliceId, exercise_id: approvedId, pref: "hidden" })).error).toBeNull();
+    expect((await bob.from("exercise_prefs").select("exercise_id")).data ?? []).toEqual([]);
+    expect((await bob.from("exercise_prefs").insert({ user_id: aliceId, exercise_id: approvedId, pref: "favorite" })).error).not.toBeNull();
+  });
+
+  it("rejects schedules outside the allowed range", async () => {
+    expect((await alice.from("profiles").update({ sessions_per_day: 11 }).eq("id", aliceId)).error).not.toBeNull();
+    expect((await alice.from("profiles").update({ exercise_days: [7] }).eq("id", aliceId)).error).not.toBeNull();
+    expect((await alice.from("profiles").update({ sessions_per_day: 2, exercise_days: [1, 3, 5] }).eq("id", aliceId)).error).toBeNull();
+  });
+});

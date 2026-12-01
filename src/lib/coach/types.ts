@@ -74,6 +74,7 @@ export type CheckinOutcome =
   | { kind: "needs_intake" }
   | { kind: "needs_plan" }
   | { kind: "needs_followup"; missing: ("minutes" | "pain")[] }
+  | { kind: "all_hidden" }
   | { kind: "library_empty" }
   | { kind: "pain_flag"; score: number; limit: number; fromClinician: boolean }
   | { kind: "no_compliant_session" }

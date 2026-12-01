@@ -18,7 +18,7 @@ export type CheckinResult =
   | { type: "urgent"; labels: string[]; crisisLine: boolean }
   | { type: "pain"; score: number; limit: number; fromClinician: boolean }
   | { type: "scope"; replies: string[] }
-  | { type: "blocked"; reason: "needs_intake" | "needs_clearance" | "needs_plan" | "library_empty" }
+  | { type: "blocked"; reason: "needs_intake" | "needs_clearance" | "needs_plan" | "library_empty" | "all_hidden" }
   | { type: "no_session"; metNames: string[] }
   | null;
 
@@ -65,11 +65,11 @@ export async function submitCheckin(_: CheckinResult, formData: FormData): Promi
 
   const outcome = await runCheckin(
     { ...context, text, quick, mode, followupAsked: formData.get("followup_asked") === "1" },
-    async ({ text: body, candidates, maxMinutes }) =>
+    async ({ text: body, candidates, maxMinutes, favorites }) =>
       callForUser(userId, {
         kind: "select_session",
         instructions: SELECTION_INSTRUCTIONS,
-        input: selectionInput(body, candidates, maxMinutes),
+        input: selectionInput(body, candidates, maxMinutes, favorites),
         schema: selectionSchema,
         schemaName: "session_selection",
         maxOutputTokens: 2000,
@@ -125,6 +125,7 @@ export async function submitCheckin(_: CheckinResult, formData: FormData): Promi
     case "needs_clearance":
     case "needs_plan":
     case "library_empty":
+    case "all_hidden":
       return { type: "blocked", reason: outcome.kind };
     case "no_compliant_session":
       await recordEvent("no_compliant_session", []);

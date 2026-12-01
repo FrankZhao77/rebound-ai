@@ -125,6 +125,7 @@ export async function swapExercise(_: LogState, formData: FormData): Promise<Log
     blockAllAdditions: context.enforcement.blockAllAdditions,
     equipment: context.intake?.equipment ?? [],
     rehab: context.tracks.includes("rehab"),
+    hidden: context.hidden,
     ...rules,
   });
   const inSession = items.flatMap((candidate) => (candidate.source === "library" ? [candidate.exerciseId] : []));
