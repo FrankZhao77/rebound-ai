@@ -38,6 +38,8 @@ export default async function SettingsPage() {
             <li><Link href="/plan" className="block py-3 font-medium">Clinician instructions</Link></li>
             <li><Link href="/profile?tab=progress" className="block py-3 font-medium">Your progress</Link></li>
             <li><Link href="/exercises" className="block py-3 font-medium">Favorite and hidden exercises</Link></li>
+            <li><Link href="/routines" className="block py-3 font-medium">Your routines</Link></li>
+            <li><Link href="/profile?tab=about" className="block py-3 font-medium">Personal details</Link></li>
             {weightTrack && profile.caloriesEnabled && !eatingDisorder && <li><Link href="/food" className="block py-3 font-medium">Food log</Link></li>}
           </ul>
         </Card>

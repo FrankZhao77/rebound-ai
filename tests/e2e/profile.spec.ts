@@ -284,3 +284,62 @@ test("control: schedule, favorites and hidden exercises (KAN-50, KAN-51)", async
   }
   await expect(page.getByRole("heading", { name: /^Hidden/ })).toHaveCount(0);
 });
+
+test("routines: build, reorder and run my own routine (KAN-52)", async ({ page }) => {
+  await signUp(page, /Prehab/);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForURL("**/today");
+  await page.getByRole("link", { name: "Build your own routine" }).click();
+  await page.waitForURL("**/routines");
+  await accessible(page, "routines page");
+
+  await page.getByLabel("Routine name").fill("Morning stretch");
+  await page.getByLabel(/^Seated trunk rotation/).first().check();
+  await page.getByLabel(/^March in place/).first().check();
+  await page.getByRole("button", { name: "Save routine" }).click();
+  await expect(page.getByText('Saved "Morning stretch".')).toBeVisible();
+  const routine = page.getByTestId("routine").filter({ hasText: "Morning stretch" });
+  const order = async () => (await routine.locator("li").allTextContents()).map((text) => text.replace(/^\d+\.\s*/, "").split(" (")[0]);
+  const firstBefore = (await order())[0];
+  await routine.getByRole("button", { name: /^Move .* down$/ }).first().click();
+  await expect.poll(async () => (await order())[1]).toBe(firstBefore);
+  await fitsPhone(page);
+
+  // Run it from Today, with a quick answer that's still screened first.
+  await page.goto("/today");
+  await page.getByRole("group", { name: /Pain right now/ }).getByRole("button", { name: "0", exact: true }).click();
+  await page.getByRole("button", { name: "Morning stretch" }).click();
+  await page.waitForURL("**/session/**", { timeout: 60_000 });
+  await expect(page.getByText('Your routine "Morning stretch"')).toBeVisible();
+  const names = await page.getByTestId("session-item").getByRole("heading").allTextContents();
+  expect(names).toEqual((await (async () => { await page.goto("/routines"); return order(); })()));
+});
+
+test("about me: personal details, shared in the summary only when chosen (KAN-53)", async ({ page }) => {
+  await signUp(page, /Prehab/);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForURL("**/today");
+  await page.goto("/profile?tab=about");
+  await expect(page.getByRole("link", { name: "About me" })).toHaveAttribute("aria-current", "page");
+  await page.getByLabel("Full name").fill("Test Patient");
+  await page.getByLabel("Date of birth").fill("1990-05-20");
+  await page.getByRole("textbox", { name: /^Allergies/ }).fill("Penicillin");
+  await page.getByLabel("Clinician's name").fill("Dr. Rivera");
+  await page.getByRole("button", { name: "Save details" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await fitsPhone(page);
+  await accessible(page, "about me tab");
+  await page.screenshot({ path: `${SHOTS}/s3-about.png`, fullPage: true });
+
+  await page.goto("/progress/summary");
+  await expect(page.getByText("Penicillin")).toHaveCount(0);
+  await page.goto("/profile?tab=about");
+  await expect(page.getByLabel("Full name")).toHaveValue("Test Patient");
+  await page.getByLabel("Include these details in the summary for my clinician").check();
+  await page.getByRole("button", { name: "Save details" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await page.goto("/progress/summary");
+  await expect(page.getByRole("heading", { name: "Patient details" })).toBeVisible();
+  await expect(page.getByText("Penicillin")).toBeVisible();
+  await expect(page.getByText("Dr. Rivera")).toBeVisible();
+});

@@ -257,3 +257,18 @@ describe("user control (KAN-50, KAN-51)", () => {
     expect((await alice.from("profiles").update({ sessions_per_day: 2, exercise_days: [1, 3, 5] }).eq("id", aliceId)).error).toBeNull();
   });
 });
+
+describe("routines and personal details (KAN-52, KAN-53)", () => {
+  it("keeps routines and personal details private", async () => {
+    expect((await alice.from("user_routines").insert({ user_id: aliceId, name: "Mine", exercise_ids: [approvedId] })).error).toBeNull();
+    expect((await alice.from("personal_details").upsert({ user_id: aliceId, full_name: "Alice Test", allergies: "Penicillin" })).error).toBeNull();
+    expect((await bob.from("user_routines").select("id")).data ?? []).toEqual([]);
+    expect((await bob.from("personal_details").select("user_id")).data ?? []).toEqual([]);
+    expect((await bob.from("personal_details").upsert({ user_id: aliceId, full_name: "Forged" })).error).not.toBeNull();
+  });
+
+  it("rejects routines that are empty or too long", async () => {
+    expect((await alice.from("user_routines").insert({ user_id: aliceId, name: "Empty", exercise_ids: [] })).error).not.toBeNull();
+    expect((await alice.from("user_routines").insert({ user_id: aliceId, name: "Long", exercise_ids: Array(13).fill(approvedId) })).error).not.toBeNull();
+  });
+});

@@ -140,10 +140,11 @@ export function sessionReason(args: {
   level: number;
   restricted: boolean;
   rehab: boolean;
-  routineName: string | null;
+  // A full sentence naming the routine used instead of the AI, if any.
+  routineLabel: string | null;
 }): string {
   const parts: string[] = [];
-  if (args.routineName) parts.push(`${args.routineName}, because the coach was unavailable.`);
+  if (args.routineLabel) parts.push(args.routineLabel);
   else parts.push(args.focus === "full body" ? `A full-body mix to fit your ${args.minutes} minutes.` : `Focused on your ${args.focus} to fit your ${args.minutes} minutes.`);
   if (args.rehab) parts.push("Your clinician's exercises come first, and the app only adds gentle extras.");
   if (args.quick.keepEasy) parts.push("Kept easy, as you asked.");

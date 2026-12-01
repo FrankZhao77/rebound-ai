@@ -21,7 +21,7 @@ export const NO_QUICK_INPUTS: QuickInputs = { minutes: null, energy: null, soren
 // "coach" asks the AI to choose. A routine skips the AI but goes through every other check.
 export type CheckinMode =
   | { kind: "coach" }
-  | { kind: "routine"; source: "fallback" | "repeat"; name: string; exerciseIds: readonly string[] };
+  | { kind: "routine"; source: "fallback" | "repeat" | "routine"; name: string; exerciseIds: readonly string[] };
 
 export type CheckinInput = {
   text: string;
@@ -150,7 +150,7 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
       return {
         kind: "session", source: mode.kind === "coach" ? "coach" : mode.source, focus: "full body", minutes: 0,
         painScore: stated.pain, items: prescribedItems, removedIds: [], metNames, level: today.maxLevel,
-        reason: sessionReason({ ...reasonBase, focus: "full body", routineName: null }),
+        reason: sessionReason({ ...reasonBase, focus: "full body", routineLabel: null }),
       };
     }
     if (metNames.length > 0) return { kind: "plan_met", metNames };
@@ -199,6 +199,7 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
     }
   }
   const favoritesNote = leftOutFavorites(library, favorites, exercises, rules, hidden);
+  const routineNote = mode.kind === "routine" && mode.source === "routine" ? leftOutOfRoutine(mode.exerciseIds, library, exercises, rules, hidden) : null;
   const items: SessionItem[] = [...prescribedItems, ...exercises.map((exercise) => toSessionItem(exercise, rehab))];
 
   if (items.length === 0) {
@@ -215,10 +216,32 @@ export async function runCheckin(input: CheckinInput, selectExercises: SelectExe
     removedIds: mode.kind === "routine" ? [] : removedIds,
     metNames,
     level: today.maxLevel,
-    reason: [sessionReason({ ...reasonBase, minutes: Math.min(available, maxMinutes), focus, routineName: mode.kind === "routine" ? mode.name : null }), favoritesNote]
+    reason: [sessionReason({ ...reasonBase, minutes: Math.min(available, maxMinutes), focus, routineLabel: mode.kind === "routine" ? routineLabel(mode) : null }), favoritesNote, routineNote]
       .filter(Boolean)
       .join(" "),
   };
+}
+
+function routineLabel(mode: Extract<CheckinMode, { kind: "routine" }>): string {
+  return mode.source === "routine" ? `Your routine "${mode.name}", rechecked against today's limits.` : `${mode.name}, because the coach was unavailable.`;
+}
+
+// Says which of a user's own routine exercises were left out today, and why (KAN-52).
+function leftOutOfRoutine(
+  ids: readonly string[],
+  library: readonly LibraryExercise[],
+  chosen: readonly LibraryExercise[],
+  rules: CandidateRules,
+  hidden: ReadonlySet<string>,
+): string | null {
+  const notes = ids.flatMap((id) => {
+    const exercise = library.find((candidate) => candidate.id === id);
+    if (!exercise) return ["an exercise that's no longer approved"];
+    if (chosen.includes(exercise)) return [];
+    const why = hidden.has(id) ? "you hid it" : (ineligibleReason(exercise, rules) ?? "it didn't fit today's time");
+    return [`${exercise.name} (${why})`];
+  });
+  return notes.length > 0 ? `Left out today: ${notes.join(", ")}.` : null;
 }
 
 // One short sentence on favorites that didn't make it into today's session, and why.

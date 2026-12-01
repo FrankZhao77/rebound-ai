@@ -2,6 +2,7 @@ import Link from "next/link";
 import { confirmClearance, deleteCondition, deleteMedication, setConditionStatus, setMedicationsInSummary } from "@/app/actions/profile";
 import { AppShell } from "@/components/app-shell";
 import { ProgressView } from "@/components/progress-view";
+import { DetailsForm, type DetailsValues } from "@/components/details-form";
 import { AddConditionForm, EditConditionForm, MedicationForm, type MedicationValues } from "@/components/profile-forms";
 import { SubmitButton } from "@/components/submit-button";
 import { Alert, Card, CheckOption, PageTitle } from "@/components/ui";
@@ -15,6 +16,7 @@ const TABS = [
   { id: "history", label: "History" },
   { id: "conditions", label: "Conditions" },
   { id: "prescriptions", label: "Prescriptions" },
+  { id: "about", label: "About me" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -48,7 +50,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   return (
     <AppShell reviewer={reviewer}>
       <PageTitle title="Profile" />
-      <nav aria-label="Profile sections" className="mb-5 grid grid-cols-2 gap-1 rounded-xl sm:grid-cols-4 bg-white p-1 ring-1 ring-line">
+      <nav aria-label="Profile sections" className="mb-5 grid grid-cols-3 gap-1 rounded-xl sm:grid-cols-5 bg-white p-1 ring-1 ring-line">
         {TABS.map((item) => (
           <Link
             key={item.id}
@@ -65,6 +67,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       {tab === "history" && <HistoryTab supabase={supabase} page={page} />}
       {tab === "conditions" && <ConditionsTab supabase={supabase} userId={userId} />}
       {tab === "prescriptions" && <PrescriptionsTab supabase={supabase} userId={userId} />}
+      {tab === "about" && <AboutTab supabase={supabase} userId={userId} />}
     </AppShell>
   );
 }
@@ -296,6 +299,21 @@ async function PrescriptionsTab({ supabase, userId }: { supabase: Db; userId: st
           <SubmitButton variant="secondary" className="w-full">Save</SubmitButton>
         </form>
       </section>
+    </div>
+  );
+}
+
+// Personal and contact details for clinicians (KAN-53). A record only, used nowhere else.
+async function AboutTab({ supabase, userId }: { supabase: Db; userId: string }) {
+  const { data } = await supabase.from("personal_details").select("*").eq("user_id", userId).maybeSingle();
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">
+        Details your doctor or clinician may need. Every field is optional. The app never uses them and they only appear in your clinician summary if you choose.
+      </p>
+      <Card>
+        <DetailsForm values={(data ?? {}) as DetailsValues} />
+      </Card>
     </div>
   );
 }

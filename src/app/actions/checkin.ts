@@ -46,7 +46,8 @@ export async function submitCheckin(_: CheckinResult, formData: FormData): Promi
   const text = String(formData.get("body") ?? "").trim();
   const quick = readQuick(formData);
   const hasQuick = quick.minutes !== null || quick.energy !== null || quick.soreness !== null || quick.pain !== null;
-  if (text.length < 3 && !hasQuick) return { type: "error", message: "Tell us how you're feeling, or tap a few quick answers first." };
+  // A saved routine needs no answers, but any given are still screened.
+  if (text.length < 3 && !hasQuick && !String(formData.get("mode") ?? "").startsWith("mine:")) return { type: "error", message: "Tell us how you're feeling, or tap a few quick answers first." };
   if (text.length > 2000) return { type: "error", message: "Please keep your check-in under 2,000 characters." };
 
   const { supabase, userId } = await requireUser();
@@ -61,6 +62,11 @@ export async function submitCheckin(_: CheckinResult, formData: FormData): Promi
   } else if (modeField.startsWith("routine:")) {
     const routine = ROUTINES.find((candidate) => `routine:${candidate.id}` === modeField);
     if (routine) mode = { kind: "routine", source: "fallback", name: routine.name, exerciseIds: routine.exerciseIds };
+  } else if (modeField.startsWith("mine:")) {
+    // The user's own routine (KAN-52). Access rules make sure it's theirs.
+    const { data: routine } = await supabase.from("user_routines").select("name, exercise_ids").eq("id", modeField.slice(5)).maybeSingle();
+    if (!routine) return { type: "error", message: "We couldn't find that routine. Please choose again." };
+    mode = { kind: "routine", source: "routine", name: routine.name, exerciseIds: routine.exercise_ids };
   }
 
   const outcome = await runCheckin(

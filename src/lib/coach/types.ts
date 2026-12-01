@@ -82,7 +82,7 @@ export type CheckinOutcome =
   | { kind: "ai_failed"; reason: string }
   | {
       kind: "session";
-      source: "coach" | "fallback" | "repeat";
+      source: "coach" | "fallback" | "repeat" | "routine";
       reason: string;
       level: number;
       focus: FocusArea;

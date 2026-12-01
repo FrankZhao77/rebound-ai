@@ -108,3 +108,45 @@ describe("favorite and hidden exercises (KAN-51)", () => {
     expect(ineligibleReason(byId("march-in-place"), rules)).toBeNull();
   });
 });
+
+describe("own routines (KAN-52)", () => {
+  const routine = (ids: string[]) => ({ kind: "routine" as const, source: "routine" as const, name: "Morning stretch", exerciseIds: ids });
+
+  it("runs in the saved order without the AI", async () => {
+    const select = vi.fn();
+    const outcome = await runCheckin(input({ mode: routine(["seated-trunk-rotation", "march-in-place", "cat-cow"]) }), select);
+    expect(select).not.toHaveBeenCalled();
+    if (outcome.kind !== "session") throw new Error(outcome.kind);
+    expect(outcome.source).toBe("routine");
+    expect(outcome.items.map((item) => item.key)).toEqual(["lib:seated-trunk-rotation", "lib:march-in-place", "lib:cat-cow"]);
+    expect(outcome.reason).toContain('Your routine "Morning stretch"');
+  });
+
+  it("leaves out what fails today's rules, with the reason", async () => {
+    const enforcement = buildEnforcement([
+      { id: "r", kind: "restriction", text: "No kneeling", source_quote: "", unclear: false, blocked_tags: ["kneeling"], per_week: null, per_day: null, pain_limit: null, dose: null, date: null },
+    ]);
+    const outcome = await runCheckin(input({ enforcement, hidden: new Set(["march-in-place"]), mode: routine(["cat-cow", "march-in-place", "seated-trunk-rotation"]) }), vi.fn());
+    if (outcome.kind !== "session") throw new Error(outcome.kind);
+    expect(outcome.items.map((item) => item.key)).toEqual(["lib:seated-trunk-rotation"]);
+    expect(outcome.reason).toContain("Cat-cow (your restrictions rule it out)");
+    expect(outcome.reason).toContain("March in place (you hid it)");
+  });
+
+  it("shows no session when nothing in the routine passes", async () => {
+    const outcome = await runCheckin(input({ level: 1, mode: routine(["seated-dumbbell-press"]) }), vi.fn());
+    expect(outcome.kind).toBe("no_compliant_session");
+  });
+
+  it("still screens the check-in before any routine", async () => {
+    const outcome = await runCheckin(input({ text: "crushing chest pain", mode: routine(["march-in-place"]) }), vi.fn());
+    expect(outcome.kind).toBe("urgent");
+  });
+
+  it("keeps the library dose", async () => {
+    const outcome = await runCheckin(input({ mode: routine(["march-in-place"]) }), vi.fn());
+    if (outcome.kind !== "session") throw new Error(outcome.kind);
+    const item = outcome.items[0]!;
+    expect(item.source === "library" && item.dose).toBe(library.find((exercise) => exercise.id === "march-in-place")!.dose);
+  });
+});

@@ -18,6 +18,22 @@ export default async function SummaryPage() {
   const { data: medications } = profile?.include_medications_in_summary
     ? await supabase.from("medications").select("id, name, dose, frequency").eq("user_id", userId).order("created_at")
     : { data: null };
+  // Personal details appear only if the user chose to share them (KAN-53).
+  const { data: details } = await supabase.from("personal_details").select("*").eq("user_id", userId).eq("include_in_summary", true).maybeSingle();
+  const detailRows: [string, string | null][] = details
+    ? [
+        ["Name", details.full_name],
+        ["Preferred name", details.preferred_name],
+        ["Date of birth", details.date_of_birth ? dateFormat.format(new Date(`${details.date_of_birth}T00:00:00Z`)) : null],
+        ["Sex", details.sex],
+        ["Phone", details.phone],
+        ["Address", details.address],
+        ["Preferred language", details.preferred_language],
+        ["Allergies", details.allergies],
+        ["Emergency contact", [details.emergency_name, details.emergency_relationship, details.emergency_phone].filter(Boolean).join(", ") || null],
+        ["Clinician", [details.clinician_name, details.clinic_name, details.clinician_phone].filter(Boolean).join(", ") || null],
+      ]
+    : [];
   const items = plan ? (planItemsSchema.safeParse(plan.items).data ?? []) : [];
   const first = progress.weeks[0]!.start;
 
@@ -28,6 +44,21 @@ export default async function SummaryPage() {
       <p className="text-sm text-muted">
         {dateFormat.format(new Date(`${first}T00:00:00Z`))} to {dateFormat.format(new Date())}. Logged by the patient in a test app, not a medical record.
       </p>
+
+      {detailRows.some(([, value]) => value) && (
+        <>
+          <h2 className="mt-6 font-semibold">Patient details</h2>
+          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            {detailRows.filter(([, value]) => value).map(([label, value]) => (
+              <div key={label} className="contents">
+                <dt className="font-medium">{label}</dt>
+                <dd className="whitespace-pre-wrap">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-1 text-xs text-muted">Entered by the patient.</p>
+        </>
+      )}
 
       <h2 className="mt-6 font-semibold">Activity by week</h2>
       <table className="mt-2 w-full border-collapse text-sm">

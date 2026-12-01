@@ -148,7 +148,7 @@ const ENERGY_OPTIONS = [{ value: "low", label: "Low" }, { value: "ok", label: "O
 const SORENESS_OPTIONS = [{ value: "none", label: "None" }, { value: "mild", label: "Mild" }, { value: "moderate", label: "Moderate" }, { value: "high", label: "High" }] as const;
 const PAIN_OPTIONS = Array.from({ length: 11 }, (_, score) => ({ value: score, label: String(score) }));
 
-export function CheckinForm() {
+export function CheckinForm({ routines = [] }: { routines?: { id: string; name: string }[] }) {
   const [result, action] = useActionState(submitCheckin, null);
   const [text, setText] = useState("");
   const [minutes, setMinutes] = useState<number | null>(null);
@@ -183,6 +183,17 @@ export function CheckinForm() {
           Keep it easy today
         </label>
         <SubmitWithProgress label={followup.length > 0 ? "Continue" : "Get today's session"} />
+        {routines.length > 0 && (
+          <div className="space-y-2 border-t border-line pt-4">
+            <p className="text-sm font-medium">Or use one of your routines</p>
+            <p className="text-xs text-muted">Your answers above are still checked for safety first.</p>
+            {routines.map((routine) => (
+              <SubmitButton key={routine.id} name="mode" value={`mine:${routine.id}`} variant="secondary" className="w-full" pendingLabel="Building…">
+                {routine.name}
+              </SubmitButton>
+            ))}
+          </div>
+        )}
       </form>
     </div>
   );

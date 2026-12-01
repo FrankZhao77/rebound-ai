@@ -8,11 +8,12 @@ import { isReviewer, loadCoachContext, requireUser } from "@/lib/data/context";
 
 export default async function TodayPage() {
   const { supabase, userId } = await requireUser();
-  const [context, reviewer, { data: active }, { data: profile }] = await Promise.all([
+  const [context, reviewer, { data: active }, { data: profile }, { data: routines }] = await Promise.all([
     loadCoachContext(supabase, userId),
     isReviewer(supabase),
     supabase.from("sessions").select("id").eq("user_id", userId).eq("status", "active").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("profiles").select("notice_accepted_at, tracks").eq("id", userId).maybeSingle(),
+    supabase.from("user_routines").select("id, name").eq("user_id", userId).order("created_at"),
   ]);
   if (!profile?.notice_accepted_at || (profile.tracks ?? []).length === 0) redirect("/");
   const rehab = context.tracks.includes("rehab");
@@ -53,7 +54,8 @@ export default async function TodayPage() {
           </p>
         )}
       </div>
-      <CheckinForm />
+      <CheckinForm routines={routines ?? []} />
+      <p className="mt-4 text-center text-sm"><Link href="/routines" className="text-brand underline">{(routines ?? []).length > 0 ? "Edit your routines" : "Build your own routine"}</Link></p>
     </AppShell>
   );
 }
