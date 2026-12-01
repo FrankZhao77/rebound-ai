@@ -8,7 +8,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const USD_PER_INPUT_TOKEN = 0.1 / 1_000_000;
 const USD_PER_OUTPUT_TOKEN = 0.5 / 1_000_000;
 const RESERVED_ESTIMATE_USD = 0.005;
-const DAILY_CALLS_PER_USER = 20;
+// No per-user daily limit. The overall monthly cap below still limits spending.
+const DAILY_CALLS_PER_USER = null;
 const TIMEOUT_MS = 30_000;
 
 export type AiFailureReason = "timeout" | "unavailable" | "refused" | "invalid" | "user_limit" | "budget_cap";

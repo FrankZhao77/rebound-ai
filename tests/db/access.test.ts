@@ -153,6 +153,10 @@ describe("AI limits", () => {
     expect((await reserve(admin)).data?.result).toBe("user_limit");
   });
 
+  it("has no per-user limit when none is given", async () => {
+    for (let i = 0; i < 3; i++) expect((await reserve(admin, { p_user: bobId, p_daily_limit: null })).data?.result).toBe("ok");
+  });
+
   it("enforces the overall spending cap", async () => {
     expect((await reserve(admin, { p_user: bobId, p_monthly_cap: 0, p_estimate: 0.01 })).data?.result).toBe("budget_cap");
   });
